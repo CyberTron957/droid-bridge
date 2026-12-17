@@ -1,0 +1,120 @@
+"""Parser tests that run without a phone: python -m pytest tests/ (or python tests/test_parsers.py)."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bridge import adb as adbmod
+from bridge import phone as phonemod
+
+NOTIF_DUMP = """
+  NotificationRecord(0x0a1b2c3d: pkg=com.whatsapp user=UserHandle{0} opPkg=com.whatsapp userId=0 uid=10321)
+    uid=10321 userId=0
+    Notification(channel=messages pri=0 contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0x00000000 vis=PRIVATE)
+      extras={
+        android.title=String (Amma)
+        android.text=String (Call me when free)
+        android.subText=null
+      }
+      when=1766000000000
+  NotificationRecord(0x0b2c3d4e: pkg=com.android.systemui user=UserHandle{0} opPkg=com.android.systemui userId=0 uid=1000)
+    Notification(channel=CHARGING pri=1 flags=0x2 color=0x00000000 vis=PRIVATE)
+      extras={
+        android.title=String (Charging)
+        android.text=String (84% - 1 hr to full)
+      }
+      when=1766000001000
+  NotificationRecord(0x0c3d4e5f: pkg=com.google.android.gm user=UserHandle{0} opPkg=com.google.android.gm userId=0 uid=10345)
+    Notification(channel=email pri=0 flags=0x200 color=0x00000000 vis=PRIVATE)
+      extras={
+        android.title=String (1 new message)
+        android.text=String (Digest)
+      }
+      when=1766000002000
+  NotificationRecord(0x0d4e5f60: pkg=org.telegram.messenger user=UserHandle{0} opPkg=org.telegram.messenger userId=0 uid=10350)
+    Notification(channel=default pri=0 flags=0x0 color=0x00000000 vis=PRIVATE)
+      extras={
+        android.title=String (Sriram)
+        android.bigText=String (Sent the files, check once)
+        android.text=null
+      }
+      when=1766000003000
+"""
+
+BATTERY_DUMP = """Current Battery Service state:
+  AC powered: false
+  USB powered: true
+  status: 2
+  health: 2
+  present: true
+  level: 84
+  temperature: 301
+"""
+
+MEDIA_DUMP = """
+  MediaSessionRecord{ id=12, package=com.spotify.music, uid=10360 }
+    active=true
+    metadata: size=128, description=Kun Faya Kun, A. R. Rahman, Rockstar, null
+    state=PlaybackState {state=3(PLAYING), position=42000, buffered=0, speed=1.0, updated=123}
+"""
+
+IPV6_DUMP = """2: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 3000
+    inet6 2401:4900:1c2d:3e4f:5a6b:7c8d:9e0f:1234/64 scope global
+    inet6 fe80::1a2b:3c4d:5e6f:7080/64 scope link
+3: rmnet_data0: <UP> mtu 1500
+    inet6 2402:e280:3d4a:5b6c:1122:3344:5566:7788/64 scope global
+    inet6 fe80::abcd:ef01:2345:6789/64 scope link
+"""
+
+
+def test_notifications():
+    notes = phonemod.parse_notifications(NOTIF_DUMP)
+    assert len(notes) == 2
+    assert notes[0]["pkg"] == "org.telegram.messenger"
+    assert notes[0]["app"] == "Telegram"
+    assert notes[0]["title"] == "Sriram"
+    assert notes[0]["text"] == "Sent the files, check once"
+    assert notes[1]["app"] == "WhatsApp"
+    assert notes[1]["text"] == "Call me when free"
+    assert notes[1]["when"] == 1766000000000
+
+
+def test_battery():
+    b = phonemod.parse_battery(BATTERY_DUMP)
+    assert b == {"level": 84, "charging": True}
+
+
+def test_media():
+    m = phonemod.parse_media(MEDIA_DUMP)
+    assert m["title"] == "Kun Faya Kun"
+    assert m["artist"] == "A. R. Rahman"
+    assert m["playing"] is True
+
+
+def test_clip_line():
+    assert phonemod.parse_clip_line("CLIP -") == ("clip", None)
+    assert phonemod.parse_clip_line("CLIP " + phonemod.clip_b64("hello\nworld")) == ("clip", "hello\nworld")
+    assert phonemod.parse_clip_line("READY") == ("READY", "")
+    assert phonemod.parse_clip_line("PONG") == ("PONG", "")
+
+
+def test_devices_and_mdns():
+    assert adbmod.parse_devices("List of devices attached\nR58M123\tdevice\n192.168.1.5:5555\tdevice\n") == \
+        ["R58M123", "192.168.1.5:5555"]
+    mdns = "List of discovered mdns services\nadb-R58M123-abc\t_adb-tls-connect._tcp\t192.168.1.5:37123\n"
+    assert adbmod.parse_mdns(mdns) == ["192.168.1.5:37123"]
+
+
+def test_ipv6_and_endpoint():
+    ips = adbmod.parse_ipv6(IPV6_DUMP)
+    assert ips == ["2401:4900:1c2d:3e4f:5a6b:7c8d:9e0f:1234", "2402:e280:3d4a:5b6c:1122:3344:5566:7788"]
+    assert adbmod.format_endpoint(ips[0], 5555) == f"[{ips[0]}]:5555"
+    assert adbmod.format_endpoint("192.168.1.5", 5555) == "192.168.1.5:5555"
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

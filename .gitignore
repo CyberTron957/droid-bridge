@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+android/build/
+.DS_Store
+*.log
