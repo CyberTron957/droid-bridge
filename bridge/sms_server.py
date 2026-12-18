@@ -113,7 +113,10 @@ def start_in_background(port: int = DEFAULT_PORT):
     """Start the viewer once (idempotent per process). Returns the port."""
     if getattr(start_in_background, "_srv", None) is not None:
         return port
-    srv = serve(port)
+    try:
+        srv = serve(port)
+    except OSError:
+        return port  # already running (e.g. started standalone)
     threading.Thread(target=srv.serve_forever, daemon=True, name="sms-server").start()
     start_in_background._srv = srv
     return port
