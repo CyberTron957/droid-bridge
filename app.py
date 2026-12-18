@@ -36,6 +36,16 @@ def pbcopy(text: str) -> None:
         pass
 
 
+def _log(msg: str) -> None:
+    try:
+        p = adbmod.CONFIG_DIR / "app.log"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except Exception:
+        pass
+
+
 def trunc(s: str, n: int) -> str:
     s = " ".join((s or "").split())
     return s if len(s) <= n else s[: n - 1] + "…"
@@ -257,7 +267,9 @@ class BridgeApp(rumps.App):
         for n in alerts:
             title = n["app"]
             sub = n["title"]
-            rumps.notification("Droid Bridge", title, trunc(f"{sub} — {n['text']}" if sub else n["text"], 200))
+            msg = trunc(f"{sub} — {n['text']}" if sub else n["text"], 200)
+            _log(f"notify {title}: {msg}")
+            rumps.notification("Droid Bridge", title, msg)
         self._render_menu(st)
 
     def _render_menu(self, st):
