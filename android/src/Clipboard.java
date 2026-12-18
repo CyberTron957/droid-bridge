@@ -45,6 +45,23 @@ public final class Clipboard {
             return new AttributionSource.Builder(Process.SHELL_UID).setPackageName(PKG).build();
         }
         @Override public Context getApplicationContext() { return this; }
+
+        // The system context creates ClipboardManager bound to package "android", which the
+        // clipboard service rejects for uid 2000. scrcpy's fix: rebind mContext to this.
+        @Override public Object getSystemService(String name) {
+            Object service = super.getSystemService(name);
+            if (service != null && (Context.CLIPBOARD_SERVICE.equals(name) || "semclipboard".equals(name)
+                    || Context.ACTIVITY_SERVICE.equals(name))) {
+                try {
+                    Field f = service.getClass().getDeclaredField("mContext");
+                    f.setAccessible(true);
+                    f.set(service, this);
+                } catch (ReflectiveOperationException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+            return service;
+        }
     }
 
     static void set(Class<?> cls, Object obj, String field, Object value) throws Exception {
@@ -141,6 +158,7 @@ public final class Clipboard {
     public static void main(String[] args) {
         PrintStream out = System.out;
         try {
+            android.os.Looper.prepareMainLooper();
             Context ctx = setupContext();
             manager = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (manager == null) {
@@ -217,8 +235,19 @@ public final class Clipboard {
                 printClip(out, t);
             }
         } catch (Throwable t) {
-            out.println("ERR " + t);
+            out.println("ERR " + describe(t));
             out.flush();
         }
+    }
+
+    static String describe(Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        while (t != null) {
+            if (sb.length() > 0) sb.append(" <- ");
+            sb.append(t);
+            if (t.getStackTrace().length > 0) sb.append(" at ").append(t.getStackTrace()[0]);
+            t = t.getCause();
+        }
+        return sb.toString();
     }
 }

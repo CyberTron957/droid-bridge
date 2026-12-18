@@ -16,6 +16,10 @@ def main():
     print("online adb devices:", adb.online() or "(none)")
     print("mdns on this network:", adbmod.parse_mdns(adb._host("mdns", "services", timeout=5)) or "(none)")
     print("remembered endpoints:", adb.endpoints or "(none)")
+    he = adbmod.helper_adb_endpoints()
+    print("helper app (mDNS -> /status):", he or "(not found)")
+    for ip, port in he:
+        print("  helper status:", adbmod.helper_status(ip))
     peers = adbmod.tailscale_peers()
     print("tailscale peers:", [f"{p['name']}={p['ip']}" for p in peers] or "(none / not running)")
     dev = adb.ensure(wait=8)

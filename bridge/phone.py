@@ -54,6 +54,8 @@ APP_NAMES = {
     "com.sec.spb.clock": "Clock",
     "com.samsung.android.clock": "Clock",
     "com.google.android.apps.messaging": "Messages",
+    "com.samsung.android.app.smartcapture": "Screenshot",
+    "com.wssyncmldm": "Software update",
 }
 
 
@@ -126,9 +128,13 @@ def parse_notifications(dumpsys: str) -> list[dict]:
         if not m:
             continue
         pkg = m.group(1)
-        flags_m = re.search(r"flags=(0x[0-9a-fA-F]+)", b)
-        flags = int(flags_m.group(1), 16) if flags_m else 0
-        if flags & 0x2 or flags & 0x200:  # ongoing (e.g. charging) or group summary
+        flags_m = re.search(r"\bflags=(0x[0-9a-fA-F]+|[A-Z_|]+)", b)
+        flags_s = flags_m.group(1) if flags_m else ""
+        if flags_s.startswith("0x"):
+            flags = int(flags_s, 16)
+            if flags & 0x2 or flags & 0x200:  # ongoing (e.g. charging) or group summary
+                continue
+        elif "ONGOING_EVENT" in flags_s or "GROUP_SUMMARY" in flags_s:
             continue
 
         def extra(name):
@@ -243,3 +249,26 @@ def pull_file(adb, remote: str, local_dir: Path) -> Path:
 def mirror(adb, scrcpy: str = "scrcpy"):
     cmd = [scrcpy, "-s", adb.selected, "--window-title", "Phone"] if adb.selected else [scrcpy]
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---------------- helper app ----------------
+
+HELPER_PKG = "com.pradhyun.droidbridgehelper"
+HELPER_APK = Path(__file__).resolve().parent.parent / "helper" / "droidbridgehelper.apk"
+
+
+def install_helper(adb) -> None:
+    """Install the keeper app on the phone, grant its permissions and start it (needs adb once)."""
+    if not HELPER_APK.exists():
+        raise FileNotFoundError(f"{HELPER_APK} missing; run python helper/build.py")
+    adb.run("install", "-r", str(HELPER_APK), timeout=120)
+    adb.shell("pm", "grant", HELPER_PKG, "android.permission.WRITE_SECURE_SETTINGS")
+    try:
+        adb.shell("pm", "grant", HELPER_PKG, "android.permission.POST_NOTIFICATIONS")
+    except Exception:
+        pass
+    try:
+        adb.shell("dumpsys", "deviceidle", "whitelist", f"+{HELPER_PKG}")
+    except Exception:
+        pass
+    adb.shell("am", "start", "-n", f"{HELPER_PKG}/.MainActivity")

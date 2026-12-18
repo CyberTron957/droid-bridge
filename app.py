@@ -87,6 +87,7 @@ class BridgeApp(rumps.App):
             rumps.MenuItem("⏮ Previous Track", callback=self.act_media_prev),
             rumps.separator,
             rumps.MenuItem("Mirror Screen (scrcpy)", callback=self.act_mirror),
+            rumps.MenuItem("Install Helper on Phone", callback=self.act_install_helper),
             rumps.MenuItem("Set Device Address…", callback=self.act_set_address),
             rumps.separator,
             rumps.MenuItem("Quit Droid Bridge", callback=self.quit_app),
@@ -465,6 +466,17 @@ class BridgeApp(rumps.App):
             phonemod.mirror(self.adb)
         except Exception as e:
             rumps.alert("Droid Bridge", f"Couldn't start scrcpy: {e}")
+
+    def act_install_helper(self, _):
+        if not self._need_phone():
+            return
+
+        def go():
+            phonemod.install_helper(self.adb)
+            rumps.alert("Droid Bridge", "Helper installed and running on the phone. It will keep "
+                                        "wireless debugging on automatically from now on.")
+
+        self._bg(go)
 
     def act_set_address(self, _):
         w = rumps.Window(

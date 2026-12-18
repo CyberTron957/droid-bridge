@@ -48,6 +48,36 @@ Wireless debugging's port changes when it is toggled off or the phone reboots; i
 can't find the phone, open Wireless debugging on the phone and use **Set Device Address…** with the
 `ip:port` shown there (or connect USB once and run `adb tcpip 5555` for a fixed port 5555).
 
+## Helper app on the phone (keeps wireless debugging on)
+
+Android's `AdbDebuggingManager` sets `adb_wifi_enabled=0` on **every Wi-Fi disconnect** (and at boot
+before Wi-Fi is up), which is why wireless debugging "turns itself off" and needs re-enabling.
+`helper/` is a ~20 KB app, "Droid Bridge Helper" (`com.pradhyun.droidbridgehelper`), that fixes this:
+
+- A foreground service (auto-starts on boot) watches `adb_wifi_enabled`; when Wi-Fi is connected and
+  it is 0, it writes 1. Android's `AdbService` observes that setting and turns wireless debugging
+  back on (works on any Wi-Fi network you have already trusted once — tap "Always allow" the first
+  time in Developer options). It backs off and shows a hint if the current network isn't trusted.
+- It serves `GET http://<phone>:27185/status` and advertises `_droidbridge._tcp` via mDNS with the
+  current adb port, so the Mac finds the phone and its new port even though adb's own mDNS
+  discovery doesn't work on macOS. **No re-pairing** is needed when the port changes: the Mac's adb
+  key is already paired.
+- Battery: one persistent low-priority notification, poll every 3 s, whitelisted from Doze at
+  install. No VPN, no location, no internet.
+
+Install once (menu: **Install Helper on Phone**, or):
+
+```sh
+adb -s <phone> install -r helper/droidbridgehelper.apk
+adb -s <phone> shell pm grant com.pradhyun.droidbridgehelper android.permission.WRITE_SECURE_SETTINGS
+adb -s <phone> shell pm grant com.pradhyun.droidbridgehelper android.permission.POST_NOTIFICATIONS
+adb -s <phone> shell dumpsys deviceidle whitelist +com.pradhyun.droidbridgehelper
+adb -s <phone> shell am start -n com.pradhyun.droidbridgehelper/.MainActivity
+```
+
+Rebuild the APK after changing `helper/src` with `python helper/build.py` (needs JDK + Android SDK,
+no Gradle).
+
 ## Layout
 
 - `app.py` — rumps menu-bar app; worker thread does all adb I/O, UI timer renders state
@@ -57,6 +87,7 @@ can't find the phone, open Wireless debugging on the phone and use **Set Device 
   shell user (same FakeContext trick as scrcpy) to read/write the phone clipboard and watch for changes;
   rebuild with `python android/build.py`
 - `tools/check.py` — CLI diagnostic; `tools/make_app.py` — builds `~/Applications/DroidBridge.app`
+- `helper/` — "Droid Bridge Helper" Android app (source + `build.py` → `droidbridgehelper.apk`)
 - `tests/test_parsers.py` — parser tests, no phone needed (`python tests/test_parsers.py`)
 
 ## Notes

@@ -3,3 +3,4 @@ __pycache__/
 android/build/
 .DS_Store
 *.log
+helper/build/

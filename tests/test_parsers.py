@@ -80,6 +80,27 @@ def test_notifications():
     assert notes[1]["when"] == 1766000000000
 
 
+def test_samsung_name_flags():
+    dump = """
+    NotificationRecord(0x1: pkg=android user=UserHandle{-1} id=62 importance=4)
+      Notification(channel=DEVELOPER_IMPORTANT flags=ONGOING_EVENT|CAN_COLORIZE)
+        extras={
+          android.title=String (Wireless debugging connected)
+          android.text=String (Tap to turn off)
+        }
+        when=0/0
+    NotificationRecord(0x2: pkg=com.whatsapp user=UserHandle{0} id=1 importance=3)
+      Notification(channel=messages flags=ONLY_ALERT_ONCE|AUTO_CANCEL)
+        extras={
+          android.title=String (Amma)
+          android.text=String (Hi)
+        }
+        when=1797605219456/1797605219456
+"""
+    notes = phonemod.parse_notifications(dump)
+    assert len(notes) == 1 and notes[0]["app"] == "WhatsApp" and notes[0]["when"] == 1797605219456
+
+
 def test_battery():
     b = phonemod.parse_battery(BATTERY_DUMP)
     assert b == {"level": 84, "charging": True}
@@ -104,6 +125,16 @@ def test_devices_and_mdns():
         ["R58M123", "192.168.1.5:5555"]
     mdns = "List of discovered mdns services\nadb-R58M123-abc\t_adb-tls-connect._tcp\t192.168.1.5:37123\n"
     assert adbmod.parse_mdns(mdns) == ["192.168.1.5:37123"]
+
+
+def test_choose_skips_tv():
+    det = adbmod.parse_devices_detailed(
+        "List of devices attached\n"
+        "192.168.29.117:5555 device product:xiaoyushan-vu model:HiSmartTV_A4 device:xiaoyushan\n"
+        "192.168.29.32:46783 device product:m14xnnxx model:SM_M146B device:m14x\n")
+    a = adbmod.Adb()
+    a.address = ""
+    assert a._choose(det) == ("192.168.29.32:46783", "network")
 
 
 def test_ipv6_and_endpoint():

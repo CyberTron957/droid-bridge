@@ -79,6 +79,88 @@ def parse_devices(text: str) -> list[str]:
     return [r[0] for r in rows if len(r) > 1 and r[1] == "device"]
 
 
+def parse_devices_detailed(text: str) -> list[dict]:
+    """[{'serial':..., 'model':..., 'product':..., 'device':...}] for `adb devices -l`."""
+    out = []
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 2 or parts[1] != "device":
+            continue
+        d = {"serial": parts[0], "model": "", "product": "", "device": ""}
+        for p in parts[2:]:
+            if ":" in p:
+                k, v = p.split(":", 1)
+                if k in d:
+                    d[k] = v
+        out.append(d)
+    return out
+
+
+def _is_phone(d: dict, known_model: str = "") -> bool:
+    model = d.get("model", "")
+    if known_model and model == known_model:
+        return True
+    if model.upper().startswith("SM-M146") or "m14x" in d.get("device", "").lower():
+        return True
+    return "tv" not in model.lower() and "tv" not in d.get("device", "").lower()
+
+
+def helper_status(host: str, port: int = 27185, timeout: float = 1.5) -> dict | None:
+    """Query the Droid Bridge Helper app on the phone (HTTP JSON status, includes the adb port)."""
+    import urllib.request
+    h = f"[{host}]" if ":" in host else host
+    try:
+        with urllib.request.urlopen(f"http://{h}:{port}/status", timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+
+def helper_adb_endpoints(timeout: float = 1.5) -> list[tuple[str, int]]:
+    """Find the phone via the helper app's mDNS service (_droidbridge._tcp) and ask it for the
+    current adb port. This works even though adb's own mDNS discovery is unreliable on macOS."""
+    try:
+        from zeroconf import Zeroconf, ServiceBrowser, ServiceListener
+    except Exception:
+        return []
+    found: list[tuple[str, int]] = []
+
+    class Listener(ServiceListener):
+        def add_service(self, zc, type_, name):
+            try:
+                info = zc.get_service_info(type_, name, timeout=1200)
+                if info and info.parsed_addresses():
+                    found.append((info.parsed_addresses()[0], info.port))
+            except Exception:
+                pass
+
+        def update_service(self, *a):
+            pass
+
+        def remove_service(self, *a):
+            pass
+
+    zc = Zeroconf()
+    try:
+        ServiceBrowser(zc, "_droidbridge._tcp.local.", Listener())
+        end = time.time() + timeout
+        while time.time() < end and not found:
+            time.sleep(0.1)
+    except Exception:
+        return []
+    finally:
+        try:
+            zc.close()
+        except Exception:
+            pass
+    out = []
+    for ip, port in found:
+        st = helper_status(ip, port)
+        if st and st.get("adb_port"):
+            out.append((ip, int(st["adb_port"])))
+    return out
+
+
 def parse_mdns(text: str) -> list[str]:
     """ip:port addresses from `adb mdns services` (the _adb-tls-connect._tcp entries)."""
     out = []
@@ -113,6 +195,7 @@ class Adb:
         self.ports = cfg.get("ports") or [5555]
         self.endpoints = cfg.get("endpoints") or []  # remembered ip:port / [ipv6]:port from earlier sessions
         self.use_tailscale = bool(cfg.get("tailscale", False))
+        self.phone_model = cfg.get("phone_model", "")
         self.selected = ""
         self.via = ""
 
@@ -140,9 +223,9 @@ class Adb:
         end = time.time() + wait
         first = True
         while True:
-            online = self.online()
-            if online:
-                chosen, via = self._choose(online)
+            details = parse_devices_detailed(self._host("devices", "-l", timeout=5))
+            if details:
+                chosen, via = self._choose(details)
                 if chosen:
                     self.selected, self.via = chosen, via
                     self.learn()
@@ -151,61 +234,81 @@ class Adb:
                 first = False
                 if self.address and self._try_connect(self.address):
                     continue
+                # 1. the helper app on the phone (mDNS + HTTP status gives the current adb port)
+                for ip, port in helper_adb_endpoints():
+                    self._try_connect(format_endpoint(ip, port))
+                # 2. adb's own mDNS discovery (same Wi-Fi / phone hotspot)
                 for addr in parse_mdns(self._host("mdns", "services", timeout=5)):
                     self._try_connect(addr)
+                # 3. remembered endpoints (IPv6 works from other networks)
                 for addr in self.endpoints:
                     self._try_connect(addr)
-                for peer in tailscale_peers():
-                    for port in self.ports:
-                        if self._try_connect(format_endpoint(peer["ip"], port)):
-                            break
+                if self.use_tailscale:
+                    for peer in tailscale_peers():
+                        for port in self.ports:
+                            if self._try_connect(format_endpoint(peer["ip"], port)):
+                                break
             if time.time() >= end:
                 return None
             time.sleep(0.5)
 
     def learn(self) -> None:
-        """Remember where the phone can be reached, so the next connection works from any network."""
-        if not self.selected or ":" not in self.selected:
-            return  # USB serial: nothing to remember
-        port = int(self.selected.rsplit(":", 1)[-1].strip("]"))
-        found = [self.selected]
+        """Remember where the phone can be reached and what model it is, so the next connection
+        works from any network and never picks another adb device (e.g. a TV)."""
+        cfg = load_config()
+        changed = False
         try:
-            ip6 = parse_ipv6(self.shell("ip", "-6", "addr", timeout=5))
-        except AdbError:
-            ip6 = []
-        for ip in ip6:
-            found.append(format_endpoint(ip, port))
-        try:  # private IPv4 address on the current Wi-Fi, useful if the Mac joins the same hotspot later
-            ip4 = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", self.shell("ip", "-4", "addr", "show", "wlan0", timeout=5))
-            if ip4 and not ip4.group(1).startswith("127."):
-                found.append(format_endpoint(ip4.group(1), port))
+            model = self.shell("getprop", "ro.product.model", timeout=5).strip()
+            if model and model != self.phone_model:
+                self.phone_model = model
+                cfg["phone_model"] = model
+                changed = True
         except AdbError:
             pass
-        merged = []
-        for e in found + self.endpoints:
-            if e not in merged:
-                merged.append(e)
-        merged = merged[:12]
-        if merged != self.endpoints:
-            self.endpoints = merged
-            cfg = load_config()
-            cfg["endpoints"] = merged
-            cfg["ports"] = sorted(set(self.ports) | {port})
+        if self.selected and ":" in self.selected:
+            port = int(self.selected.rsplit(":", 1)[-1].strip("]"))
+            found = [self.selected]
+            try:
+                ip6 = parse_ipv6(self.shell("ip", "-6", "addr", timeout=5))
+            except AdbError:
+                ip6 = []
+            for ip in ip6:
+                found.append(format_endpoint(ip, port))
+            try:  # private IPv4 address on the current Wi-Fi, useful if the Mac joins the same hotspot later
+                ip4 = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", self.shell("ip", "-4", "addr", "show", "wlan0", timeout=5))
+                if ip4 and not ip4.group(1).startswith("127."):
+                    found.append(format_endpoint(ip4.group(1), port))
+            except AdbError:
+                pass
+            merged = []
+            for e in found + self.endpoints:
+                if e not in merged:
+                    merged.append(e)
+            merged = merged[:12]
+            if merged != self.endpoints:
+                self.endpoints = merged
+                cfg["endpoints"] = merged
+                cfg["ports"] = sorted(set(self.ports) | {port})
+                changed = True
+        if changed:
             save_config(cfg)
 
-    def _choose(self, online: list[str]) -> tuple[str, str]:
+    def _choose(self, devices: list[dict]) -> tuple[str, str]:
+        online = [d["serial"] for d in devices]
         if self.address and self.address in online:
             return self.address, "address"
-        plain = [d for d in online if "_adb-tls" not in d]
-        usb = [d for d in plain if ":" not in d]
-        net = [d for d in plain if ":" in d]
+        # only consider real phones (a TV or other adb device on the LAN must not be picked)
+        phones = [d for d in devices if _is_phone(d, self.phone_model)]
+        if not phones:
+            return "", ""
+        plain = [d for d in phones if "_adb-tls" not in d["serial"]]
+        usb = [d for d in plain if ":" not in d["serial"]]
+        net = [d for d in plain if ":" in d["serial"]]
         if usb:
-            return usb[0], "usb"
+            return usb[0]["serial"], "usb"
         if net:
-            return net[0], "network"
-        if online:
-            return online[0], "network"
-        return "", ""
+            return net[0]["serial"], "network"
+        return phones[0]["serial"], "network"
 
     # ---- device commands ----
     def run(self, *args: str, timeout: float = 15, retry: bool = True) -> str:
