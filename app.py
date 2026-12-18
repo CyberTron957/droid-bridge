@@ -151,11 +151,32 @@ class BridgeApp(rumps.App):
                     self._set(connected=False, status="Not connected — waiting for phone")
                     time.sleep(2)
                     continue
+                if self.adb.via == "network" and self._prepare_bt_fallback(self.adb):
+                    time.sleep(2.0)
+                    continue  # reconnect over Wi-Fi on port 5555, now ready for Bluetooth fallback
                 self._connect_and_run()
             except Exception as e:
                 self._set(connected=False, status=f"Disconnected: {trunc(str(e), 60)}")
                 self._kill_daemon()
                 time.sleep(2)
+
+    def _prepare_bt_fallback(self, adb) -> bool:
+        """While connected on the same Wi-Fi, switch the phone to `adb tcpip 5555` + helper tcpip
+        mode so that Bluetooth can take over instantly if the phone leaves this Wi-Fi."""
+        cfg = adbmod.load_config()
+        if not cfg.get("auto_bluetooth", True):
+            return False
+        host = phonemod.phone_wifi_ip(adb)
+        st = adbmod.helper_status(host) if host else None
+        if not st or st.get("tcpip_mode"):
+            return False
+        try:
+            _log(f"preparing bluetooth fallback (tcpip 5555) via {host}")
+            phonemod.prepare_bluetooth(adb, start_bridge=False)
+            return True
+        except Exception as e:
+            _log(f"bluetooth fallback prep failed: {e}")
+            return False
 
     def _kill_daemon(self):
         with self.daemon_lock:
@@ -193,11 +214,13 @@ class BridgeApp(rumps.App):
             except adbmod.AdbError:
                 pass
         self._set(connected=True, via=adb.via, name=name, status=f"Connected over {adb.via}")
+        _log(f"connected {adb.selected} via {adb.via}")
 
         last_mac = pbpaste()
         last_phone = None
         seen = None  # notification keys; first poll only takes a baseline
         next_meta = 0.0
+        next_lan_check = time.time() + 20.0
         while not self.stop:
             if d.poll() is not None:
                 raise adbmod.AdbError("clipboard daemon exited")
@@ -231,6 +254,19 @@ class BridgeApp(rumps.App):
                         last_phone = cur
                     except Exception:
                         pass
+
+            # on the Bluetooth fallback: if the phone is back on the same Wi-Fi, switch back to it
+            if adb.via == "bluetooth" and time.time() >= next_lan_check:
+                next_lan_check = time.time() + 30.0
+                try:
+                    for ip, port in adbmod.helper_adb_endpoints(timeout=0.8):
+                        addr = adbmod.format_endpoint(ip, port)
+                        if adb._try_connect(addr, timeout=2):
+                            _log(f"phone reachable on Wi-Fi again at {addr}; switching back from Bluetooth")
+                            adb._host("disconnect", f"127.0.0.1:{adbmod.BT_LOCAL_PORT}", timeout=3)
+                            return
+                except Exception:
+                    pass
 
             if time.time() >= next_meta:
                 next_meta = time.time() + (20.0 if adb.via == "bluetooth" else 3.0)

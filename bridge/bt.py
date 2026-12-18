@@ -227,6 +227,8 @@ class BtBridge:
             try:
                 ch = self._open_channel()
             except Exception as e:
+                if str(e) != self.error:
+                    print(f"{time.strftime('%H:%M:%S')} {e}", flush=True)
                 self.error = str(e)
                 self.connected = False
                 time.sleep(3)
@@ -235,12 +237,14 @@ class BtBridge:
             self.connected = True
             self.channel = ch
             self._closed = False
+            print(f"{time.strftime('%H:%M:%S')} bluetooth channel open ({self.device_name})", flush=True)
             try:
                 self._serve(ch)
             except Exception as e:
                 self.error = str(e)
             finally:
                 self.connected = False
+                print(f"{time.strftime('%H:%M:%S')} bluetooth channel closed", flush=True)
                 try:
                     ch.closeChannel()
                 except Exception:

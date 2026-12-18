@@ -95,7 +95,12 @@ big dumps):
 3. **Back to Wi-Fi Link** reverses it: helper manages wireless debugging again, the bridge stops,
    and the Mac reconnects over the network.
 
-If no network path works, `Adb.ensure()` falls back to the Bluetooth bridge automatically. Note:
+Automatic fallback: while connected on the same Wi-Fi the app switches the phone to `adb tcpip 5555`
++ helper tcpip mode in the background, so adb keeps working over Wi-Fi on port 5555 and Bluetooth
+takes over by itself within a few seconds when the phone leaves that Wi-Fi (mobile data or another
+network). When the phone is back on the same Wi-Fi, the app checks every 30 s and switches back from
+Bluetooth automatically. Connection changes are logged in `~/Library/Application Support/DroidBridge/app.log`
+(the bridge's own log is `bt.log`). Note:
 `adb tcpip` doesn't survive a phone reboot; the helper resets tcpip mode on boot and goes back to
 wireless debugging, so after a reboot reconnect on Wi-Fi/USB once. Don't reinstall the helper over
 the Bluetooth link itself — replacing the helper kills the bridge mid-install.

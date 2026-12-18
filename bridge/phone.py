@@ -280,14 +280,21 @@ def phone_wifi_ip(adb) -> str:
     return ""
 
 
-def prepare_bluetooth(adb) -> str:
-    """Switch the phone to adb tcpip 5555 + helper tcpip mode and start the Bluetooth bridge."""
+def prepare_bluetooth(adb, start_bridge: bool = True) -> str:
+    """Switch the phone to adb tcpip 5555 + helper tcpip mode so Bluetooth can take over the
+    moment Wi-Fi is gone. With start_bridge=False only the phone side is prepared (used while
+    still connected on the same Wi-Fi; adb keeps working over Wi-Fi on port 5555)."""
     from . import adb as adbmod
     host = phone_wifi_ip(adb)
+    # 1. adb tcpip while the current connection is still alive (restarts adbd on port 5555)
+    adb.run("tcpip", "5555", timeout=15, retry=False)
+    time.sleep(2.0)
+    # 2. only then tell the helper to leave wireless debugging off (HTTP on the phone's IP)
     if host:
         helper_mode(host, True)
-    adb.run("tcpip", "5555", timeout=15, retry=False)
-    time.sleep(2.5)
+    time.sleep(0.5)
+    if not start_bridge:
+        return ""
     if not adbmod.ensure_bt_bridge(wait=8):
         raise RuntimeError("Bluetooth bridge did not come up (phone paired and Bluetooth on?)")
     out = adb._host("connect", f"127.0.0.1:{adbmod.BT_LOCAL_PORT}", timeout=6)

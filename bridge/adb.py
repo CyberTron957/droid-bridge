@@ -52,8 +52,13 @@ def ensure_bt_bridge(wait: float = 8.0, port: int = BT_LOCAL_PORT) -> bool:
         _bt_proc = None
     if _bt_proc is None and not bt_port_open(port):
         root = Path(__file__).resolve().parent.parent
+        try:
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            logf = open(CONFIG_DIR / "bt.log", "a")
+        except Exception:
+            logf = subprocess.DEVNULL
         _bt_proc = subprocess.Popen([sys.executable, "-m", "bridge.bt", "--port", str(port)], cwd=str(root),
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                    stdout=logf, stderr=logf)
     end = time.time() + wait
     while time.time() < end:
         if bt_port_open(port):
@@ -196,7 +201,11 @@ def helper_adb_endpoints(timeout: float = 1.5) -> list[tuple[str, int]]:
     out = []
     for ip, port in found:
         st = helper_status(ip, port)
-        if st and st.get("adb_port"):
+        if not st:
+            continue
+        if st.get("tcpip_mode"):
+            out.append((ip, 5555))  # adbd runs in `adb tcpip 5555` mode (prepared for Bluetooth fallback)
+        elif st.get("adb_port"):
             out.append((ip, int(st["adb_port"])))
     return out
 
@@ -270,6 +279,9 @@ class Adb:
         first = True
         while True:
             details = parse_devices_detailed(self._host("devices", "-l", timeout=5))
+            serials = [d["serial"] for d in details]
+            if self.selected and self.selected not in serials:
+                self.selected = ""  # the old connection is gone
             if details:
                 chosen, via = self._choose(details)
                 if chosen:
@@ -280,9 +292,6 @@ class Adb:
                 first = False
                 if self.address and self._try_connect(self.address):
                     continue
-                # 0. Bluetooth bridge already running and adb connected before -> use it at once
-                if self.bt_enabled and bt_port_open() and self._try_connect(f"127.0.0.1:{BT_LOCAL_PORT}", timeout=2):
-                    continue
                 # 1. the helper app on the phone (mDNS + HTTP status gives the current adb port)
                 for ip, port in helper_adb_endpoints():
                     self._try_connect(format_endpoint(ip, port))
@@ -292,7 +301,8 @@ class Adb:
                 # 3. remembered endpoints (IPv6 works from other networks)
                 for addr in self.endpoints[:4]:
                     self._try_connect(addr, timeout=1.5)
-                # 4. Bluetooth link (works with no Wi-Fi at all, phone on mobile data)
+                # 4. Bluetooth fallback (only when no Wi-Fi/LAN path worked: phone on mobile data
+                #    or on a different Wi-Fi network)
                 if not self.selected and self.bt_enabled and ensure_bt_bridge():
                     self._try_connect(f"127.0.0.1:{BT_LOCAL_PORT}", timeout=3)
                 if self.use_tailscale:
