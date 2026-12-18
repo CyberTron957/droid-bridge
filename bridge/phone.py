@@ -251,6 +251,68 @@ def mirror(adb, scrcpy: str = "scrcpy"):
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+# ---------------- bluetooth link ----------------
+
+def helper_mode(host: str, tcpip: bool, port: int = 27185, timeout: float = 3.0) -> bool:
+    """Tell the helper app whether to manage wireless debugging (tcpip=False) or leave adbd in
+    `adb tcpip 5555` mode (tcpip=True)."""
+    import urllib.request
+    h = f"[{host}]" if ":" in host else host
+    try:
+        with urllib.request.urlopen(f"http://{h}:{port}/mode?tcpip={'1' if tcpip else '0'}", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def phone_wifi_ip(adb) -> str:
+    """The phone's current IPv4 on Wi-Fi (for reaching the helper's HTTP endpoint)."""
+    sel = adb.selected or ""
+    if ":" in sel and not sel.startswith("127.0.0.1:"):
+        return sel.rsplit(":", 1)[0].strip("[]")
+    try:
+        out = adb.shell("ip", "-4", "addr", "show", "wlan0", timeout=5)
+        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)/", out)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+def prepare_bluetooth(adb) -> str:
+    """Switch the phone to adb tcpip 5555 + helper tcpip mode and start the Bluetooth bridge."""
+    from . import adb as adbmod
+    host = phone_wifi_ip(adb)
+    if host:
+        helper_mode(host, True)
+    adb.run("tcpip", "5555", timeout=15, retry=False)
+    time.sleep(2.5)
+    if not adbmod.ensure_bt_bridge(wait=8):
+        raise RuntimeError("Bluetooth bridge did not come up (phone paired and Bluetooth on?)")
+    out = adb._host("connect", f"127.0.0.1:{adbmod.BT_LOCAL_PORT}", timeout=6)
+    if "connected" not in out:
+        raise RuntimeError(f"adb could not connect over Bluetooth: {out.strip()}")
+    return f"127.0.0.1:{adbmod.BT_LOCAL_PORT}"
+
+
+def restore_wifi_mode(adb) -> None:
+    """Undo prepare_bluetooth: let the helper manage wireless debugging again and drop the BT link."""
+    from . import adb as adbmod
+    host = phone_wifi_ip(adb)
+    if host:
+        helper_mode(host, False)
+    try:
+        adb._host("disconnect", "127.0.0.1:15555", timeout=4)
+    except Exception:
+        pass
+    try:
+        adb.shell("settings", "put", "global", "adb_wifi_enabled", "1", timeout=6)
+    except Exception:
+        pass
+    adbmod.stop_bt_bridge()
+
+
 # ---------------- helper app ----------------
 
 HELPER_PKG = "com.pradhyun.droidbridgehelper"

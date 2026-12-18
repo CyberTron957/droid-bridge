@@ -108,9 +108,9 @@ public final class StatusServer {
         String ssid = wifiSsid(c).replace("\\", "\\\\").replace("\"", "\\\"");
         return String.format(Locale.US,
                 "{\"adb_port\":%d,\"adb_wifi_enabled\":%d,\"wifi_connected\":%b,\"wifi_ssid\":\"%s\","
-                        + "\"battery\":%d,\"enabled\":%b,\"service\":%b}",
+                        + "\"battery\":%d,\"enabled\":%b,\"service\":%b,\"tcpip_mode\":%b}",
                 port, adbWifiEnabled(c), wifiConnected(c), ssid, batteryLevel(c),
-                KeeperService.isEnabled(c), running);
+                KeeperService.isEnabled(c), running, KeeperService.isTcpipMode(c));
     }
 
     public static synchronized void start(final Context ctx) {
@@ -127,6 +127,13 @@ public final class StatusServer {
                         s.setSoTimeout(2000);
                         BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
                         String req = in.readLine();
+                        if (req != null && req.startsWith("GET /mode")) {
+                            boolean tcpip = req.contains("tcpip=1");
+                            KeeperService.setTcpipMode(app, tcpip);
+                            if (tcpip) {
+                                try { Settings.Global.putInt(app.getContentResolver(), "adb_wifi_enabled", 0); } catch (Throwable ignored) {}
+                            }
+                        }
                         String body = statusJson(app);
                         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                         OutputStream out = s.getOutputStream();

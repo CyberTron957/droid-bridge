@@ -36,6 +36,15 @@ public class KeeperService extends Service {
     private boolean warnedUntrusted = false;
     private String lastNotifText = "";
 
+    static boolean isTcpipMode(Context c) {
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("tcpip_mode", false);
+    }
+
+    static void setTcpipMode(Context c, boolean on) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, MODE_PRIVATE);
+        p.edit().putBoolean("tcpip_mode", on).apply();
+    }
+
     static boolean isEnabled(Context c) {
         return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_ENABLED, true);
     }
@@ -61,6 +70,11 @@ public class KeeperService extends Service {
         if (!enabled) {
             pendingVerify = false;
             setNotif("Paused — wireless debugging is managed by you");
+            return;
+        }
+        if (isTcpipMode(this)) {
+            pendingVerify = false;
+            setNotif("Bluetooth / adb tcpip mode — wireless debugging left off");
             return;
         }
         if (!wifi) {
@@ -133,6 +147,7 @@ public class KeeperService extends Service {
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true).build());
         StatusServer.start(this);
+        BtBridge.start(this);
         handler.post(tick);
     }
 

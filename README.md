@@ -78,9 +78,32 @@ adb -s <phone> shell am start -n com.pradhyun.droidbridgehelper/.MainActivity
 Rebuild the APK after changing `helper/src` with `python helper/build.py` (needs JDK + Android SDK,
 no Gradle).
 
+## Bluetooth link (works with no Wi-Fi / any network)
+
+When the phone is on a different Wi-Fi or on mobile data, Droid Bridge can carry adb over Bluetooth
+instead (range ~10 m, ~0.5 s per shell command — fine for clipboard, SMS, notifications, slower for
+big dumps):
+
+1. Menu → **Use Bluetooth Link (any network)** (or `phone.prepare_bluetooth(adb)`):
+   - tells the helper app (HTTP `/mode?tcpip=1`) to stop managing wireless debugging,
+   - runs `adb tcpip 5555` so adbd listens on 127.0.0.1:5555 even with Wi-Fi off,
+   - starts `bridge/bt.py`, which opens the helper's RFCOMM service ("Droid Bridge") over Bluetooth
+     and exposes it as `127.0.0.1:15555`; the Mac then runs `adb connect 127.0.0.1:15555`.
+2. The helper's `BtBridge` forwards each RFCOMM connection to adbd on the phone's loopback. The Mac
+   probes candidate RFCOMM channels with `PING`/`PONG` to find the helper's (macOS 15 has no
+   "Connect to Network" PAN UI and its SDP cache doesn't list the new record).
+3. **Back to Wi-Fi Link** reverses it: helper manages wireless debugging again, the bridge stops,
+   and the Mac reconnects over the network.
+
+If no network path works, `Adb.ensure()` falls back to the Bluetooth bridge automatically. Note:
+`adb tcpip` doesn't survive a phone reboot; the helper resets tcpip mode on boot and goes back to
+wireless debugging, so after a reboot reconnect on Wi-Fi/USB once. Don't reinstall the helper over
+the Bluetooth link itself — replacing the helper kills the bridge mid-install.
+
 ## Layout
 
 - `app.py` — rumps menu-bar app; worker thread does all adb I/O, UI timer renders state
+- `bridge/bt.py` — Bluetooth transport: RFCOMM channel to the helper ↔ `127.0.0.1:15555` for adb
 - `bridge/sms.py`, `bridge/sms_server.py`, `web/sms.html` — SMS reader (adb `content://sms`, bodies fetched as hex) and local web viewer (`python -m bridge.sms_server --open` also runs it standalone)
 - `bridge/adb.py` — device discovery (USB, mDNS, remembered IPv6 endpoints, optional Tailscale) and adb runner
 - `bridge/phone.py` — pure parsers (notifications, battery, media, clipboard protocol) + phone actions

@@ -100,6 +100,8 @@ class BridgeApp(rumps.App):
             rumps.separator,
             rumps.MenuItem("Mirror Screen (scrcpy)", callback=self.act_mirror),
             rumps.MenuItem("Install Helper on Phone", callback=self.act_install_helper),
+            rumps.MenuItem("Use Bluetooth Link (any network)", callback=self.act_use_bt),
+            rumps.MenuItem("Back to Wi-Fi Link", callback=self.act_use_wifi),
             rumps.MenuItem("Set Device Address…", callback=self.act_set_address),
             rumps.separator,
             rumps.MenuItem("Quit Droid Bridge", callback=self.quit_app),
@@ -231,7 +233,7 @@ class BridgeApp(rumps.App):
                         pass
 
             if time.time() >= next_meta:
-                next_meta = time.time() + 3.0
+                next_meta = time.time() + (20.0 if adb.via == "bluetooth" else 3.0)
                 try:
                     bat = phonemod.parse_battery(adb.shell("dumpsys", "battery", timeout=8))
                     self._set(battery=bat["level"], charging=bat["charging"])
@@ -496,6 +498,28 @@ class BridgeApp(rumps.App):
             phonemod.install_helper(self.adb)
             rumps.alert("Droid Bridge", "Helper installed and running on the phone. It will keep "
                                         "wireless debugging on automatically from now on.")
+
+        self._bg(go)
+
+    def act_use_bt(self, _):
+        if not self._need_phone():
+            return
+
+        def go():
+            dev = phonemod.prepare_bluetooth(self.adb)
+            self._set(connected=False, status="Switching to Bluetooth…")
+            rumps.notification("Droid Bridge", "Bluetooth link ready", "adb now runs over Bluetooth (tcpip 5555)")
+
+        self._bg(go)
+
+    def act_use_wifi(self, _):
+        if not self._need_phone():
+            return
+
+        def go():
+            phonemod.restore_wifi_mode(self.adb)
+            self._set(connected=False, status="Switching back to Wi-Fi…")
+            rumps.notification("Droid Bridge", "Back to Wi-Fi", "Wireless debugging is managed by the helper again")
 
         self._bg(go)
 
