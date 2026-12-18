@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messages — Droid Bridge</title>
+<style>
+  :root {
+    --bg: #f5f5f7; --panel: #ffffff; --side: #fafafa; --border: #e3e3e8;
+    --text: #1d1d1f; --muted: #86868b; --accent: #0a84ff; --bubble-in: #e9e9eb; --bubble-in-text: #1d1d1f;
+    --bubble-out: #0a84ff; --bubble-out-text: #fff; --hover: #f0f0f2; --sel: #e5f1ff; --badge: #0a84ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --panel: #1c1c1e; --side: #18181a; --border: #2c2c2e;
+      --text: #f2f2f7; --muted: #8e8e93; --accent: #0a84ff; --bubble-in: #2c2c2e; --bubble-in-text: #f2f2f7;
+      --bubble-out: #0a84ff; --bubble-out-text: #fff; --hover: #242426; --sel: #0b2a4a; --badge: #0a84ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg); color: var(--text); display: flex; flex-direction: column; font-size: 14px;
+  }
+  .banner { display: none; padding: 8px 16px; background: #c0392b; color: #fff; font-size: 13px; }
+  .banner.show { display: block; }
+  .app { flex: 1; display: flex; min-height: 0; }
+  /* sidebar */
+  .side { width: 330px; min-width: 260px; background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+  .side-head { padding: 14px 16px 10px; }
+  .side-head h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .search { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; outline: none; }
+  .search:focus { border-color: var(--accent); }
+  .threads { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+  .thread { display: flex; gap: 10px; padding: 9px 10px; border-radius: 10px; cursor: pointer; align-items: center; }
+  .thread:hover { background: var(--hover); }
+  .thread.sel { background: var(--sel); }
+  .avatar { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, #8e8e93, #636366); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px; flex: none; }
+  .t-main { flex: 1; min-width: 0; }
+  .t-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .t-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t-time { color: var(--muted); font-size: 12px; flex: none; }
+  .t-prev { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .badge { background: var(--badge); color: #fff; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 1px 7px; flex: none; }
+  /* main */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--panel); }
+  .empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; text-align: center; padding: 24px; }
+  .chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .chat-head { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .chat-head .who { font-weight: 700; font-size: 16px; }
+  .chat-head .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .msgs { flex: 1; overflow-y: auto; padding: 18px 20px 26px; display: flex; flex-direction: column; gap: 3px; }
+  .day { text-align: center; color: var(--muted); font-size: 12px; margin: 14px 0 8px; }
+  .row { display: flex; }
+  .row.out { justify-content: flex-end; }
+  .bubble { max-width: 72%; padding: 8px 12px; border-radius: 18px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.35; font-size: 14px; }
+  .row.in .bubble { background: var(--bubble-in); color: var(--bubble-in-text); border-bottom-left-radius: 5px; }
+  .row.out .bubble { background: var(--bubble-out); color: var(--bubble-out-text); border-bottom-right-radius: 5px; }
+  .row.draft .bubble { opacity: .6; }
+  .meta { color: var(--muted); font-size: 11px; margin: 1px 6px 7px; }
+  .row.out + .meta, .row.in + .meta { align-self: auto; }
+  .meta.right { text-align: right; }
+  @media (max-width: 720px) {
+    .side { width: 42%; min-width: 150px; }
+    .bubble { max-width: 88%; }
+    .avatar { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="banner" class="banner"></div>
+<div class="app">
+  <aside class="side">
+    <div class="side-head">
+      <h1>Messages</h1>
+      <input id="search" class="search" placeholder="Search people or messages" autocomplete="off">
+    </div>
+    <div id="threads" class="threads"></div>
+  </aside>
+  <main class="main">
+    <div id="empty" class="empty">Select a conversation to read your SMS from the phone.</div>
+    <div id="chat" class="chat" style="display:none">
+      <div class="chat-head">
+        <div>
+          <div id="who" class="who"></div>
+          <div id="sub" class="sub"></div>
+        </div>
+      </div>
+      <div id="msgs" class="msgs"></div>
+    </div>
+  </main>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let threads = [];
+let selected = null;
+let messages = [];
+let search = "";
+let lastThreadsJson = "";
+let lastMsgsJson = "";
+
+function esc(s) {
+  return (s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function fmtTime(ms) {
+  const d = new Date(ms), n = new Date();
+  const sameDay = d.toDateString() === n.toDateString();
+  const yest = new Date(n); yest.setDate(n.getDate() - 1);
+  if (sameDay) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === yest.toDateString()) return "Yesterday";
+  const opts = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== n.getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString([], opts);
+}
+function dayLabel(ms) {
+  const d = new Date(ms), n = new Date();
+  if (d.toDateString() === n.toDateString()) return "Today";
+  const yest = new Date(n); yest.setDate(n.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "long", year: d.getFullYear() !== n.getFullYear() ? "numeric" : undefined });
+}
+function initial(name) {
+  const s = (name || "?").trim();
+  return /^\+?\d/.test(s) ? "#" : s[0].toUpperCase();
+}
+
+function showError(msg) {
+  const b = $("banner");
+  if (msg) { b.textContent = msg; b.classList.add("show"); } else b.classList.remove("show");
+}
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+async function loadThreads() {
+  try {
+    const data = await getJSON("/api/threads");
+    showError("");
+    threads = data.threads;
+    const j = JSON.stringify(threads);
+    if (j !== lastThreadsJson) { lastThreadsJson = j; renderThreads(); }
+  } catch (e) {
+    showError("Phone not reachable: " + e.message + " — retrying…");
+  }
+}
+
+function renderThreads() {
+  const q = search.trim().toLowerCase();
+  const list = threads.filter((t) => !q || t.display.toLowerCase().includes(q) || (t.address || "").toLowerCase().includes(q) || (t.last_body || "").toLowerCase().includes(q));
+  const el = $("threads");
+  if (!list.length) { el.innerHTML = '<div style="padding:20px;color:var(--muted)">No conversations</div>'; return; }
+  el.innerHTML = list.map((t) => `
+    <div class="thread ${selected === t.thread_id ? "sel" : ""}" data-id="${t.thread_id}">
+      <div class="avatar">${esc(initial(t.display))}</div>
+      <div class="t-main">
+        <div class="t-top"><span class="t-name">${esc(t.display)}</span><span class="t-time">${fmtTime(t.last_date)}</span></div>
+        <div class="t-prev">${t.last_type === 2 ? "You: " : ""}${esc(t.last_body.replace(/\s+/g, " "))}</div>
+      </div>
+      ${t.unread ? `<span class="badge">${t.unread}</span>` : ""}
+    </div>`).join("");
+  el.querySelectorAll(".thread").forEach((n) => n.addEventListener("click", () => selectThread(Number(n.dataset.id))));
+}
+
+function selectThread(id) {
+  if (selected === id) return;
+  selected = id; messages = []; lastMsgsJson = ""; renderThreads();
+  $("empty").style.display = "none"; $("chat").style.display = "flex";
+  loadMessages(true);
+}
+
+async function loadMessages(scroll) {
+  if (selected === null) return;
+  try {
+    const data = await getJSON("/api/messages?thread_id=" + selected);
+    showError("");
+    messages = data.messages;
+    const j = JSON.stringify([data.name, data.address, messages.length, messages.length ? messages[messages.length - 1].id : 0]);
+    $("who").textContent = data.name || data.address || "";
+    $("sub").textContent = data.name ? data.address : "";
+    if (j !== lastMsgsJson || scroll) { lastMsgsJson = j; renderMessages(scroll); }
+  } catch (e) {
+    showError("Phone not reachable: " + e.message + " — retrying…");
+  }
+}
+
+function renderMessages(scroll) {
+  const el = $("msgs");
+  let html = "";
+  let lastDay = "";
+  let prevDir = "";
+  messages.forEach((m) => {
+    const day = new Date(m.date).toDateString();
+    if (day !== lastDay) { html += `<div class="day">${esc(dayLabel(m.date))}</div>`; lastDay = day; prevDir = ""; }
+    const dir = m.type === 2 ? "out" : (m.type === 3 ? "draft" : "in");
+    if (dir !== prevDir) {
+      html += `<div class="row ${dir}"><div class="bubble">${esc(m.body)}</div></div>`;
+      html += `<div class="meta ${dir === "out" ? "right" : ""}">${fmtTime(m.date)}${m.type === 3 ? " · draft" : ""}${m.type === 5 ? " · failed" : ""}</div>`;
+      prevDir = dir;
+    } else {
+      // consecutive same-direction message: show as another bubble without repeating meta
+      html += `<div class="row ${dir}"><div class="bubble">${esc(m.body)}</div></div>`;
+    }
+  });
+  el.innerHTML = html || '<div class="empty">No messages</div>';
+  if (scroll) el.scrollTop = el.scrollHeight;
+}
+
+$("search").addEventListener("input", (e) => { search = e.target.value; renderThreads(); });
+loadThreads();
+setInterval(loadThreads, 8000);
+setInterval(() => { if (selected !== null) loadMessages(false); }, 4000);
+</script>
+</body>
+</html>

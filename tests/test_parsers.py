@@ -144,6 +144,28 @@ def test_ipv6_and_endpoint():
     assert adbmod.format_endpoint("192.168.1.5", 5555) == "192.168.1.5:5555"
 
 
+
+
+def test_sms_parse_and_threads():
+    from bridge import sms
+    dump = (
+        "Row: 0 _id=3273, thread_id=552, address=+918019263838, date=1797606881595, hex(body)=6869, type=1, read=0\n"
+        "Row: 1 _id=3269, thread_id=398, address=VM-HDFCBK-T, date=1797600139688, hex(body)="
+        + "Sent Rs.123.00\nFrom HDFC Bank".encode().hex() + ", type=1, read=1\n"
+        "Row: 2 _id=3268, thread_id=552, address=+918019263838, date=1797600000000, hex(body)="
+        + "ok".encode().hex() + ", type=2, read=1\n"
+    )
+    msgs = sms.parse_rows(dump)
+    assert len(msgs) == 3
+    assert msgs[0]["body"] == "hi" and msgs[0]["thread_id"] == 552 and msgs[0]["type"] == 1
+    assert msgs[1]["body"] == "Sent Rs.123.00\nFrom HDFC Bank"
+    contacts = {"8019263838": "Yuvan"}
+    threads = sms.build_threads(msgs, contacts)
+    assert [t["thread_id"] for t in threads] == [552, 398]
+    assert threads[0]["name"] == "Yuvan" and threads[0]["count"] == 2 and threads[0]["unread"] == 1
+    assert sms.pretty_number("+918019263838") == "+91 80192 63838"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

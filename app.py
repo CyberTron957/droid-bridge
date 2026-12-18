@@ -17,6 +17,7 @@ import rumps
 
 from bridge import adb as adbmod
 from bridge import phone as phonemod
+from bridge import sms_server
 
 DOWNLOADS = Path.home() / "Downloads" / "FromPhone"
 URL_RE = re.compile(r"^https?://\S+$")
@@ -89,6 +90,7 @@ class BridgeApp(rumps.App):
             rumps.MenuItem("Save Latest Photo to Mac", callback=self.act_latest_photo),
             rumps.MenuItem("Open Link on Phone…", callback=self.act_open_link),
             rumps.MenuItem("Open Phone Link on Mac", callback=self.act_open_phone_link),
+            rumps.MenuItem("Messages (SMS)…", callback=self.act_sms_view),
             rumps.MenuItem("Send SMS…", callback=self.act_sms),
             rumps.separator,
             self.media_item,
@@ -428,6 +430,13 @@ class BridgeApp(rumps.App):
                 subprocess.run(["open", text.strip()])
             else:
                 rumps.alert("Droid Bridge", "The phone clipboard doesn't hold a link.")
+
+        self._bg(go)
+
+    def act_sms_view(self, _):
+        def go():
+            port = sms_server.start_in_background()
+            subprocess.run(["open", f"http://127.0.0.1:{port}/"])
 
         self._bg(go)
 

@@ -10,7 +10,7 @@ Everything goes over adb — no cloud service, no account, no phone app to insta
 | AirDrop | "Send File to Phone…" → saved to the phone's `Download` folder |
 | Photos | "Save Latest Photo to Mac" → pulls the newest camera photo to `~/Downloads/FromPhone` |
 | Handoff | "Open Link on Phone…" (uses the Mac clipboard URL) / "Open Phone Link on Mac" |
-| Messages | "Send SMS…" opens the phone's Messages app with the number and text filled in (you tap send) |
+| Messages | "Messages (SMS)…" opens a local two-pane SMS viewer (threads, contact names, unread counts, auto-refresh) at http://127.0.0.1:8766/ ; "Send SMS…" opens the phone's composer prefilled (you tap send) |
 | Now Playing | Shows the phone's current track; Play/Pause, Next, Previous from the menu |
 | Screen Mirroring | "Mirror Screen (scrcpy)" |
 | Status | Battery % (and charging bolt) in the menu bar, device name, connection type |
@@ -81,6 +81,7 @@ no Gradle).
 ## Layout
 
 - `app.py` — rumps menu-bar app; worker thread does all adb I/O, UI timer renders state
+- `bridge/sms.py`, `bridge/sms_server.py`, `web/sms.html` — SMS reader (adb `content://sms`, bodies fetched as hex) and local web viewer (`python -m bridge.sms_server --open` also runs it standalone)
 - `bridge/adb.py` — device discovery (USB, mDNS, remembered IPv6 endpoints, optional Tailscale) and adb runner
 - `bridge/phone.py` — pure parsers (notifications, battery, media, clipboard protocol) + phone actions
 - `android/src/Clipboard.java` → `android/clipboard.dex` — runs on the phone via `app_process` as the
