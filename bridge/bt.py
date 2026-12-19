@@ -58,18 +58,20 @@ def _make_delegate(on_data, on_closed):
     return d
 
 
-def _find_device(name_hint: str = ""):
+def _candidate_devices(name_hint: str = ""):
+    """Paired Bluetooth devices, most likely phone first: saved address, saved/hinted name, rest."""
     import IOBluetooth
+    cfg = adbmod.load_config()
     devs = [d for d in IOBluetooth.IOBluetoothDevice.pairedDevices() if d.getName()]
-    if name_hint:
-        for d in devs:
-            if name_hint.lower() in d.getName().lower():
-                return d
-    for d in devs:
-        n = d.getName().lower()
-        if "m14" in n or "galaxy" in n or "sm-m146" in n:
-            return d
-    return None
+    ordered = []
+    addr = cfg.get("bt_address", "").replace("-", ":").lower()
+    if addr:
+        ordered += [d for d in devs if (d.getAddressString() or "").lower() == addr]
+    for hint in (name_hint, cfg.get("bt_name", "")):
+        if hint:
+            ordered += [d for d in devs if hint.lower() in d.getName().lower() and d not in ordered]
+    ordered += [d for d in devs if d not in ordered]
+    return ordered
 
 
 def _channel_from_record(rec) -> int:
@@ -161,14 +163,29 @@ class BtBridge:
 
     def _open_channel(self):
         from Foundation import NSRunLoop, NSDate
-        dev = _find_device(self.name_hint)
-        if dev is None:
-            raise RuntimeError("phone not paired over Bluetooth")
-        self.device_name = dev.getName() or ""
-        cid = find_channel(dev, self.name_hint)
+        devices = _candidate_devices(self.name_hint)
+        if not devices:
+            raise RuntimeError("no paired Bluetooth device (pair the phone with the Mac first)")
+        last_err = None
+        for dev in devices:
+            try:
+                ch, cid = self._open_on_device(dev, NSRunLoop, NSDate)
+                if ch is not None:
+                    cfg = adbmod.load_config()
+                    cfg["bt_address"] = dev.getAddressString()
+                    cfg["bt_name"] = dev.getName() or ""
+                    cfg["bt_channel"] = cid
+                    adbmod.save_config(cfg)
+                    self.device_name = dev.getName() or ""
+                    return ch
+            except Exception as e:
+                last_err = str(e)
+        raise RuntimeError(f"could not open the helper's RFCOMM channel (last: {last_err})")
+
+    def _open_on_device(self, dev, NSRunLoop, NSDate):
+        cid = find_channel(dev)
         candidates = [cid] if cid else []
         candidates += [c for c in range(1, 31) if c not in candidates]
-        last_err = None
         for c in candidates:
             probe = {"buf": b"", "done": False, "closed": False}
 
@@ -188,13 +205,11 @@ class BtBridge:
             res = dev.openRFCOMMChannelSync_withChannelID_delegate_(None, c, delegate)
             status, ch = res if isinstance(res, tuple) else (res, None)
             if status != 0 or ch is None:
-                last_err = status
                 NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.25))
                 continue
             try:
                 ch.writeSync_length_(b"PING\n", 5)
-            except Exception as e:
-                last_err = str(e)
+            except Exception:
                 try:
                     ch.closeChannel()
                 except Exception:
@@ -208,19 +223,13 @@ class BtBridge:
                 probe["done"] = True
                 self._closed = False
                 self._delegate = delegate  # the channel does not retain its delegate
-                if c != cid:
-                    cfg = adbmod.load_config()
-                    cfg["bt_channel"] = c
-                    cfg["bt_address"] = dev.getAddressString()
-                    adbmod.save_config(cfg)
-                return ch
+                return ch, c
             try:
                 ch.closeChannel()
             except Exception:
                 pass
             NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.3))
-            last_err = "no PONG on channel %d" % c
-        raise RuntimeError(f"could not open the helper's RFCOMM channel (last: {last_err})")
+        return None, 0
 
     def _run(self):
         while not self.stop_flag:
@@ -305,17 +314,6 @@ class BtBridge:
                 if r != 0:
                     self._closed = True
                     break
-
-
-def spawn(local_port: int = LOCAL_PORT) -> "subprocess.Popen":
-    """Start the bridge as a separate process (its main thread is then free for IOBluetooth callbacks)."""
-    import subprocess
-    import sys
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent
-    proc = subprocess.Popen([sys.executable, "-m", "bridge.bt", "--port", str(local_port)], cwd=str(root),
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return proc
 
 
 if __name__ == "__main__":

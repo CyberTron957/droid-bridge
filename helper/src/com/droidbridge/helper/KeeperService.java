@@ -1,4 +1,4 @@
-package com.pradhyun.droidbridgehelper;
+package com.droidbridge.helper;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -111,7 +111,7 @@ public class KeeperService extends Service {
                 backoffUntil = now + RETRY_AFTER_REFUSAL_MS;
                 if (!warnedUntrusted) {
                     warnedUntrusted = true;
-                    setNotif("Missing permission — run: adb shell pm grant com.pradhyun.droidbridgehelper android.permission.WRITE_SECURE_SETTINGS");
+                    setNotif("Missing permission — run: adb shell pm grant com.droidbridge.helper android.permission.WRITE_SECURE_SETTINGS");
                 }
             }
         }

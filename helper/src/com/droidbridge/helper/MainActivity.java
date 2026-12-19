@@ -1,4 +1,4 @@
-package com.pradhyun.droidbridgehelper;
+package com.droidbridge.helper;
 
 import android.Manifest;
 import android.app.Activity;

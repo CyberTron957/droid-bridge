@@ -226,13 +226,6 @@ def open_url(adb, url: str) -> None:
     adb.shell("am", "start", "-a", "android.intent.action.VIEW", "-d", q(url))
 
 
-def open_sms(adb, number: str, body: str = "") -> None:
-    args = ["am", "start", "-a", "android.intent.action.SENDTO", "-d", f"sms:{number}"]
-    if body:
-        args += ["--es", "sms_body", q(body)]
-    adb.shell(*args)
-
-
 def list_photos(adb, folder: str = "/sdcard/DCIM/Camera", limit: int = 20) -> list[str]:
     out = adb.shell("ls", "-t", folder)
     names = [l.strip() for l in out.splitlines() if l.strip() and not l.startswith("ls:")]
@@ -441,7 +434,7 @@ def hotspot_off(adb) -> None:
 
 # ---------------- helper app ----------------
 
-HELPER_PKG = "com.pradhyun.droidbridgehelper"
+HELPER_PKG = "com.droidbridge.helper"
 HELPER_APK = Path(__file__).resolve().parent.parent / "helper" / "droidbridgehelper.apk"
 
 

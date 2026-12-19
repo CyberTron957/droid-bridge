@@ -259,7 +259,6 @@ class BridgeApp(rumps.App):
                 raise adbmod.AdbError("clipboard daemon exited")
 
             # phone -> Mac
-            got_phone = False
             while True:
                 try:
                     line = lines.get_nowait()
@@ -270,7 +269,6 @@ class BridgeApp(rumps.App):
                 kind, rest = phonemod.parse_clip_line(line)
                 if kind == "clip" and rest is not None and rest != last_phone:
                     last_phone = rest
-                    got_phone = True
                     self._set(phone_clip=rest)
                     if self.sync_on and rest != last_mac:
                         pbcopy(rest)
@@ -583,7 +581,7 @@ class BridgeApp(rumps.App):
             return
 
         def go():
-            dev = phonemod.prepare_bluetooth(self.adb)
+            phonemod.prepare_bluetooth(self.adb)
             self._set(connected=False, status="Switching to Bluetooth…", reconnecting=True)
             rumps.notification("Droid Bridge", "Bluetooth link ready", "adb now runs over Bluetooth (tcpip 5555)")
 

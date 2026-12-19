@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.pradhyun.droidbridgehelper">
+    package="com.droidbridge.helper">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
 
-    <!-- granted once from the Mac: adb shell pm grant com.pradhyun.droidbridgehelper android.permission.WRITE_SECURE_SETTINGS -->
+    <!-- granted once from the Mac: adb shell pm grant com.droidbridge.helper android.permission.WRITE_SECURE_SETTINGS -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

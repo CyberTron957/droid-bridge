@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Create ~/Applications/DroidBridge.app (a menu-bar-only wrapper around app.py)."""
 
-import os
 import stat
 import sys
 from pathlib import Path
@@ -17,7 +16,7 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>CFBundleName</key><string>Droid Bridge</string>
   <key>CFBundleDisplayName</key><string>Droid Bridge</string>
-  <key>CFBundleIdentifier</key><string>com.pradhyun.droidbridge</string>
+  <key>CFBundleIdentifier</key><string>com.droidbridge.app</string>
   <key>CFBundleVersion</key><string>1.0</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>

@@ -1,4 +1,4 @@
-package com.pradhyun.droidbridgehelper;
+package com.droidbridge.helper;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothServerSocket;
@@ -45,17 +45,14 @@ public final class BtBridge {
                         continue;
                     }
                     server = adapter.listenUsingInsecureRfcommWithServiceRecord(SERVICE_NAME, UUID_BRIDGE);
-                    android.util.Log.i("BtBridge", "listening: " + server);
                     while (true) {
                         BluetoothSocket bt = server.accept(); // blocks until the Mac connects
                         connected = true;
-                        android.util.Log.i("BtBridge", "accepted connection");
                         try {
                             handle(bt);
                         } catch (Throwable e) {
-                            android.util.Log.w("BtBridge", "handle failed: " + e);
+                            android.util.Log.w("BtBridge", "bridge connection failed: " + e);
                         } finally {
-                            android.util.Log.i("BtBridge", "connection ended");
                             connected = false;
                             try { bt.close(); } catch (Throwable ignored) {}
                         }
@@ -84,10 +81,8 @@ public final class BtBridge {
         if (!new String(probe, StandardCharsets.US_ASCII).equals("PING\n")) throw new IOException("not droid bridge");
         btOut.write("PONG\n".getBytes(StandardCharsets.US_ASCII));
         btOut.flush();
-        android.util.Log.i("BtBridge", "PING ok, connecting adbd");
         Socket local = new Socket();
         local.connect(new InetSocketAddress("127.0.0.1", ADBD_PORT), 3000);
-        android.util.Log.i("BtBridge", "adbd connected");
         final InputStream tcpIn = local.getInputStream();
         final OutputStream tcpOut = local.getOutputStream();
         Thread up = new Thread(() -> pump(btIn, tcpOut, bt, local), "bt-up");
@@ -101,7 +96,6 @@ public final class BtBridge {
         try {
             int n;
             while ((n = in.read(buf)) > 0) {
-                android.util.Log.i("BtBridge", "pump " + Thread.currentThread().getName() + " " + n);
                 out.write(buf, 0, n);
                 out.flush();
             }

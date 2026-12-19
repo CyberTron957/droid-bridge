@@ -4,7 +4,6 @@ Run standalone:  python -m bridge.sms_server [--port 8766] [--open]
 """
 
 import json
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

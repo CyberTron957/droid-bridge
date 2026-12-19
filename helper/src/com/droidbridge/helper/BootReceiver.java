@@ -1,4 +1,4 @@
-package com.pradhyun.droidbridgehelper;
+package com.droidbridge.helper;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

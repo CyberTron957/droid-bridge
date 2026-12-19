@@ -60,10 +60,10 @@ MEDIA_DUMP = """
 """
 
 IPV6_DUMP = """2: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 3000
-    inet6 2401:4900:1c2d:3e4f:5a6b:7c8d:9e0f:1234/64 scope global
+    inet6 2001:db8:1:2:3:4:5:6/64 scope global
     inet6 fe80::1a2b:3c4d:5e6f:7080/64 scope link
 3: rmnet_data0: <UP> mtu 1500
-    inet6 2402:e280:3d4a:5b6c:1122:3344:5566:7788/64 scope global
+    inet6 2001:db8:7:8:9:a:b:c/64 scope global
     inet6 fe80::abcd:ef01:2345:6789/64 scope link
 """
 
@@ -130,16 +130,16 @@ def test_devices_and_mdns():
 def test_choose_skips_tv():
     det = adbmod.parse_devices_detailed(
         "List of devices attached\n"
-        "192.168.29.117:5555 device product:xiaoyushan-vu model:HiSmartTV_A4 device:xiaoyushan\n"
-        "192.168.29.32:46783 device product:m14xnnxx model:SM_M146B device:m14x\n")
+        "192.168.1.50:5555 device product:tvbox model:LivingRoomTV device:tvbox\n"
+        "192.168.1.5:46783 device product:pixel model:Pixel_9 device:pixel\n")
     a = adbmod.Adb()
     a.address = ""
-    assert a._choose(det) == ("192.168.29.32:46783", "network")
+    assert a._choose(det) == ("192.168.1.5:46783", "network")
 
 
 def test_ipv6_and_endpoint():
     ips = adbmod.parse_ipv6(IPV6_DUMP)
-    assert ips == ["2401:4900:1c2d:3e4f:5a6b:7c8d:9e0f:1234", "2402:e280:3d4a:5b6c:1122:3344:5566:7788"]
+    assert ips == ["2001:db8:1:2:3:4:5:6", "2001:db8:7:8:9:a:b:c"]
     assert adbmod.format_endpoint(ips[0], 5555) == f"[{ips[0]}]:5555"
     assert adbmod.format_endpoint("192.168.1.5", 5555) == "192.168.1.5:5555"
 
@@ -149,21 +149,21 @@ def test_ipv6_and_endpoint():
 def test_sms_parse_and_threads():
     from bridge import sms
     dump = (
-        "Row: 0 _id=3273, thread_id=552, address=+918019263838, date=1797606881595, hex(body)=6869, type=1, read=0\n"
+        "Row: 0 _id=3273, thread_id=552, address=+919876543210, date=1797606881595, hex(body)=6869, type=1, read=0\n"
         "Row: 1 _id=3269, thread_id=398, address=VM-HDFCBK-T, date=1797600139688, hex(body)="
         + "Sent Rs.123.00\nFrom HDFC Bank".encode().hex() + ", type=1, read=1\n"
-        "Row: 2 _id=3268, thread_id=552, address=+918019263838, date=1797600000000, hex(body)="
+        "Row: 2 _id=3268, thread_id=552, address=+919876543210, date=1797600000000, hex(body)="
         + "ok".encode().hex() + ", type=2, read=1\n"
     )
     msgs = sms.parse_rows(dump)
     assert len(msgs) == 3
     assert msgs[0]["body"] == "hi" and msgs[0]["thread_id"] == 552 and msgs[0]["type"] == 1
     assert msgs[1]["body"] == "Sent Rs.123.00\nFrom HDFC Bank"
-    contacts = {"8019263838": "Yuvan"}
+    contacts = {"9876543210": "Asha"}
     threads = sms.build_threads(msgs, contacts)
     assert [t["thread_id"] for t in threads] == [552, 398]
-    assert threads[0]["name"] == "Yuvan" and threads[0]["count"] == 2 and threads[0]["unread"] == 1
-    assert sms.pretty_number("+918019263838") == "+91 80192 63838"
+    assert threads[0]["name"] == "Asha" and threads[0]["count"] == 2 and threads[0]["unread"] == 1
+    assert sms.pretty_number("+919876543210") == "+91 98765 43210"
 
 
 if __name__ == "__main__":
