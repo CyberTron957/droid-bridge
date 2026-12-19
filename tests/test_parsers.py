@@ -134,6 +134,7 @@ def test_choose_skips_tv():
         "192.168.1.5:46783 device product:pixel model:Pixel_9 device:pixel\n")
     a = adbmod.Adb()
     a.address = ""
+    a.phone_model = ""  # ignore any local config
     assert a._choose(det) == ("192.168.1.5:46783", "network")
 
 
