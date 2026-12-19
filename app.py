@@ -254,9 +254,17 @@ class BridgeApp(rumps.App):
         seen = None  # notification keys; first poll only takes a baseline
         next_meta = 0.0
         next_lan_check = time.time() + 20.0
+        daemon_started = time.time()
+        daemon_ready = False
         while not self.stop:
             if d.poll() is not None:
                 raise adbmod.AdbError("clipboard daemon exited")
+            # adb can list an unreachable endpoint as "device" for a while; if the daemon never
+            # says READY, treat the endpoint as dead and drop it so the next attempt moves on.
+            if not daemon_ready and time.time() - daemon_started > 15.0:
+                if adb.selected and ":" in adb.selected and not adb.selected.startswith("127.0.0.1:"):
+                    adb._host("disconnect", adb.selected, timeout=3)
+                raise adbmod.AdbError("phone not responding")
 
             # phone -> Mac
             while True:
@@ -266,6 +274,9 @@ class BridgeApp(rumps.App):
                     break
                 if line is None:
                     raise adbmod.AdbError("adb connection closed")
+                if not daemon_ready:
+                    daemon_ready = True
+                    daemon_started = time.time()
                 kind, rest = phonemod.parse_clip_line(line)
                 if kind == "clip" and rest is not None and rest != last_phone:
                     last_phone = rest
