@@ -10,7 +10,7 @@ Everything goes over adb — no cloud service, no account, no phone app to insta
 | AirDrop | "Send File to Phone…" → saved to the phone's `Download` folder |
 | Photos | "Save Latest Photo to Mac" → pulls the newest camera photo to `~/Downloads/FromPhone` |
 | Handoff | "Open Link on Phone…" (uses the Mac clipboard URL) / "Open Phone Link on Mac" |
-| Messages | "Messages (SMS)…" opens a local two-pane SMS viewer (threads, contact names, unread counts, auto-refresh) at http://127.0.0.1:8766/ ; "Send SMS…" opens the phone's composer prefilled (you tap send) |
+| Messages | "Messages (SMS)…" opens a local two-pane SMS viewer (threads, contact names, unread counts, auto-refresh) at http://127.0.0.1:8766/ ; "Turn On Phone Hotspot & Connect" shares the phone's mobile data and joins it from the Mac |
 | Now Playing | Shows the phone's current track; Play/Pause, Next, Previous from the menu |
 | Screen Mirroring | "Mirror Screen (scrcpy)" |
 | Status | Battery % (and charging bolt) in the menu bar, device name, connection type |
@@ -104,6 +104,21 @@ Bluetooth automatically. Connection changes are logged in `~/Library/Application
 `adb tcpip` doesn't survive a phone reboot; the helper resets tcpip mode on boot and goes back to
 wireless debugging, so after a reboot reconnect on Wi-Fi/USB once. Don't reinstall the helper over
 the Bluetooth link itself — replacing the helper kills the bridge mid-install.
+
+## Phone hotspot
+
+**Turn On Phone Hotspot & Connect** reads the phone's hotspot name/password (`Tether config` via
+app_process as shell, using TetheringManager with TETHER_PRIVILEGED), starts the hotspot, joins it
+from the Mac (CoreWLAN/networksetup) and reconnects adb on the hotspot gateway:5555. **Turn Off
+Hotspot & Rejoin Wi-Fi** stops it and rejoins the Wi-Fi the Mac was on before. Note: starting the
+hotspot turns the phone's Wi-Fi off, so the phone shares mobile data while the Mac is on the hotspot.
+
+## Reconnecting acknowledgement
+
+When the connection drops, the menu-bar title becomes `Droid ⟳`, the status line reads
+"Reconnecting… (Wi-Fi → hotspot → Bluetooth)", a macOS notification "Reconnecting…" appears once,
+and when the link is back a "Reconnected over <network|bluetooth|hotspot>" notification appears
+(logged in `app.log` as `connection lost`, `toast Reconnecting…`, `reconnected via …`).
 
 ## Layout
 

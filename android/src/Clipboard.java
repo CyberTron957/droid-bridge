@@ -51,7 +51,7 @@ public final class Clipboard {
         @Override public Object getSystemService(String name) {
             Object service = super.getSystemService(name);
             if (service != null && (Context.CLIPBOARD_SERVICE.equals(name) || "semclipboard".equals(name)
-                    || Context.ACTIVITY_SERVICE.equals(name))) {
+                    || Context.ACTIVITY_SERVICE.equals(name) || "tethering".equals(name))) {
                 try {
                     Field f = service.getClass().getDeclaredField("mContext");
                     f.setAccessible(true);

@@ -64,8 +64,12 @@ class BridgeApp(rumps.App):
         self.state = {
             "connected": False, "via": "", "name": "", "status": "Starting…",
             "battery": None, "charging": False, "media": None, "recent": [], "phone_clip": "",
+            "reconnecting": False,
         }
         self.pending_alerts: list[dict] = []
+        self.pending_toasts: list[tuple[str, str]] = []
+        self._ever_connected = False
+        self._lost_notified = False
         self.daemon = None
         self.daemon_lock = threading.Lock()
 
@@ -91,7 +95,6 @@ class BridgeApp(rumps.App):
             rumps.MenuItem("Open Link on Phone…", callback=self.act_open_link),
             rumps.MenuItem("Open Phone Link on Mac", callback=self.act_open_phone_link),
             rumps.MenuItem("Messages (SMS)…", callback=self.act_sms_view),
-            rumps.MenuItem("Send SMS…", callback=self.act_sms),
             rumps.separator,
             self.media_item,
             rumps.MenuItem("⏯ Play / Pause", callback=self.act_media_play),
@@ -100,6 +103,8 @@ class BridgeApp(rumps.App):
             rumps.separator,
             rumps.MenuItem("Mirror Screen (scrcpy)", callback=self.act_mirror),
             rumps.MenuItem("Install Helper on Phone", callback=self.act_install_helper),
+            rumps.MenuItem("Turn On Phone Hotspot & Connect", callback=self.act_hotspot),
+            rumps.MenuItem("Turn Off Hotspot & Rejoin Wi-Fi", callback=self.act_hotspot_off),
             rumps.MenuItem("Use Bluetooth Link (any network)", callback=self.act_use_bt),
             rumps.MenuItem("Back to Wi-Fi Link", callback=self.act_use_wifi),
             rumps.MenuItem("Set Device Address…", callback=self.act_set_address),
@@ -148,7 +153,7 @@ class BridgeApp(rumps.App):
             try:
                 dev = self.adb.ensure(wait=2)
                 if not dev:
-                    self._set(connected=False, status="Not connected — waiting for phone")
+                    self._mark_lost("phone not reachable")
                     time.sleep(2)
                     continue
                 if self.adb.via == "network" and self._prepare_bt_fallback(self.adb):
@@ -156,9 +161,31 @@ class BridgeApp(rumps.App):
                     continue  # reconnect over Wi-Fi on port 5555, now ready for Bluetooth fallback
                 self._connect_and_run()
             except Exception as e:
-                self._set(connected=False, status=f"Disconnected: {trunc(str(e), 60)}")
+                self._mark_lost(trunc(str(e), 60))
                 self._kill_daemon()
                 time.sleep(2)
+
+    def _toast(self, title: str, msg: str) -> None:
+        with self.lock:
+            self.pending_toasts.append((title, msg))
+
+    def _mark_lost(self, reason: str) -> None:
+        """Connection dropped: acknowledge it (menu title + status + one notification) and keep
+        reconnecting. The first failure before any connection just shows 'waiting'."""
+        with self.lock:
+            was_connected = self.state["connected"]
+            self.state.update(connected=False, reconnecting=self._ever_connected,
+                              status="Reconnecting…")
+        if not self._ever_connected:
+            with self.lock:
+                self.state["status"] = "Waiting for phone…"
+            return
+        if was_connected or not self._lost_notified:
+            first = not self._lost_notified
+            self._lost_notified = True
+            _log(f"connection lost ({reason}) — reconnecting")
+            if first:
+                self._toast("Reconnecting…", f"Lost connection to phone ({reason}). Trying Wi-Fi, hotspot, Bluetooth…")
 
     def _prepare_bt_fallback(self, adb) -> bool:
         """While connected on the same Wi-Fi, switch the phone to `adb tcpip 5555` + helper tcpip
@@ -213,8 +240,14 @@ class BridgeApp(rumps.App):
                     break
             except adbmod.AdbError:
                 pass
-        self._set(connected=True, via=adb.via, name=name, status=f"Connected over {adb.via}")
+        was_reconnecting = self._ever_connected and self._lost_notified
+        self._ever_connected = True
+        self._lost_notified = False
+        self._set(connected=True, reconnecting=False, via=adb.via, name=name, status=f"Connected over {adb.via}")
         _log(f"connected {adb.selected} via {adb.via}")
+        if was_reconnecting:
+            _log(f"reconnected via {adb.via}")
+            self._toast("Reconnected", f"Back online over {adb.via}")
 
         last_mac = pbpaste()
         last_phone = None
@@ -304,6 +337,11 @@ class BridgeApp(rumps.App):
             st = dict(self.state)
             alerts = self.pending_alerts[:]
             self.pending_alerts.clear()
+            toasts = self.pending_toasts[:]
+            self.pending_toasts.clear()
+        for t_title, t_msg in toasts:
+            _log(f"toast {t_title}: {t_msg}")
+            rumps.notification("Droid Bridge", t_title, t_msg)
         for n in alerts:
             title = n["app"]
             sub = n["title"]
@@ -322,6 +360,9 @@ class BridgeApp(rumps.App):
                 line += f" · {st['name']}"
             if bat is not None:
                 line += f" · {bat}%{bolt}"
+        elif st.get("reconnecting"):
+            self.title = "Droid ⟳"
+            line = "Reconnecting… (Wi-Fi → hotspot → Bluetooth)"
         else:
             self.title = "Droid ○"
             line = st["status"]
@@ -478,28 +519,6 @@ class BridgeApp(rumps.App):
 
         self._bg(go)
 
-    def act_sms(self, _):
-        if not self._need_phone():
-            return
-        w1 = rumps.Window(message="Phone number:", title="Send SMS", default_text="",
-                          ok="Next", cancel="Cancel", dimensions=(360, 120))
-        r1 = w1.run()
-        if not r1.clicked or not r1.text.strip():
-            return
-        number = re.sub(r"[^\d+]", "", r1.text)
-        w2 = rumps.Window(message="Message:", title="Send SMS", default_text="",
-                          ok="Open on phone", cancel="Cancel", dimensions=(420, 160))
-        r2 = w2.run()
-        if not r2.clicked:
-            return
-        body = r2.text
-
-        def go():
-            phonemod.open_sms(self.adb, number, body)
-            rumps.notification("Droid Bridge", "SMS ready on phone", "Tap send there")
-
-        self._bg(go)
-
     def _key(self, code: int):
         if not self._need_phone():
             return
@@ -537,13 +556,35 @@ class BridgeApp(rumps.App):
 
         self._bg(go)
 
+    def act_hotspot(self, _):
+        if not self._need_phone():
+            return
+
+        def go():
+            info = phonemod.hotspot_and_connect(self.adb)
+            self._set(connected=False, status="Switched to phone hotspot", reconnecting=True)
+            rumps.notification("Droid Bridge", "Connected to phone hotspot", info)
+
+        self._bg(go)
+
+    def act_hotspot_off(self, _):
+        if not self._need_phone():
+            return
+
+        def go():
+            phonemod.hotspot_off(self.adb)
+            self._set(connected=False, status="Hotspot off — rejoining Wi-Fi", reconnecting=True)
+            rumps.notification("Droid Bridge", "Hotspot off", "Mac is back on its Wi-Fi network")
+
+        self._bg(go)
+
     def act_use_bt(self, _):
         if not self._need_phone():
             return
 
         def go():
             dev = phonemod.prepare_bluetooth(self.adb)
-            self._set(connected=False, status="Switching to Bluetooth…")
+            self._set(connected=False, status="Switching to Bluetooth…", reconnecting=True)
             rumps.notification("Droid Bridge", "Bluetooth link ready", "adb now runs over Bluetooth (tcpip 5555)")
 
         self._bg(go)
@@ -554,7 +595,7 @@ class BridgeApp(rumps.App):
 
         def go():
             phonemod.restore_wifi_mode(self.adb)
-            self._set(connected=False, status="Switching back to Wi-Fi…")
+            self._set(connected=False, status="Switching back to Wi-Fi…", reconnecting=True)
             rumps.notification("Droid Bridge", "Back to Wi-Fi", "Wireless debugging is managed by the helper again")
 
         self._bg(go)
@@ -576,7 +617,7 @@ class BridgeApp(rumps.App):
             cfg.pop("address", None)
         adbmod.save_config(cfg)
         self.adb = adbmod.Adb(address=addr)
-        self._set(connected=False, status="Reconnecting…")
+        self._set(connected=False, status="Reconnecting…", reconnecting=True)
 
     def quit_app(self, _):
         self.stop = True

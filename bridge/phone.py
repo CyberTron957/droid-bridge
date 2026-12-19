@@ -320,6 +320,125 @@ def restore_wifi_mode(adb) -> None:
     adbmod.stop_bt_bridge()
 
 
+# ---------------- phone hotspot ----------------
+
+def tether(adb, mode: str, timeout: float = 20) -> dict:
+    """Run the Tether helper on the phone (config/start/stop/status). Returns parsed lines."""
+    out = adb.shell(f"CLASSPATH={DEX_REMOTE}", "app_process", "/", "Tether", mode, timeout=timeout)
+    res = {"raw": out}
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("SSID="):
+            res["ssid"] = line[5:]
+        elif line.startswith("PASS="):
+            res["pass"] = line[5:]
+        elif line.startswith("IP="):
+            res["ip"] = line[3:].split()[0]
+        elif line in ("STARTED", "STOPPED"):
+            res["state"] = line
+        elif line.startswith("FAILED"):
+            res["failed"] = line
+        elif line.startswith("ERR"):
+            res["error"] = line
+    return res
+
+
+def _mac_wifi_device() -> str:
+    out = subprocess.run(["networksetup", "-listallhardwareports"], capture_output=True, text=True).stdout
+    cur = ""
+    for line in out.splitlines():
+        if line.startswith("Hardware Port:"):
+            cur = line.split(":", 1)[1].strip()
+        elif line.startswith("Device:") and cur == "Wi-Fi":
+            return line.split(":", 1)[1].strip()
+    return "en0"
+
+
+def mac_current_wifi() -> str:
+    """Current Wi-Fi SSID (networksetup's airport query is gone on macOS 15; use system_profiler)."""
+    try:
+        out = subprocess.run(["system_profiler", "SPAirPortDataType"], capture_output=True, text=True, timeout=20).stdout
+    except Exception:
+        return ""
+    m = re.search(r"Current Network Information:\s*\n\s*([^:\n]+):", out)
+    return m.group(1).strip() if m else ""
+
+
+def mac_join_wifi(ssid: str, password: str = "") -> tuple[bool, str]:
+    args = ["networksetup", "-setairportnetwork", _mac_wifi_device(), ssid]
+    if password:
+        args.append(password)
+    r = subprocess.run(args, capture_output=True, text=True, timeout=30)
+    txt = (r.stdout + r.stderr).strip()
+    return (r.returncode == 0 and "fail" not in txt.lower()), txt
+
+
+def mac_gateway() -> str:
+    out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout
+    m = re.search(r"gateway:\s*(\d+\.\d+\.\d+\.\d+)", out)
+    return m.group(1) if m else ""
+
+
+def hotspot_and_connect(adb) -> str:
+    """Turn on the phone's Wi-Fi hotspot and join it from the Mac; adb then runs over the
+    hotspot network (the phone's gateway IP on port 5555)."""
+    from . import adb as adbmod
+    cfg = tether(adb, "config")
+    ssid, password = cfg.get("ssid", ""), cfg.get("pass", "")
+    if not ssid:
+        raise RuntimeError("Could not read the phone's hotspot name/password")
+    prev = mac_current_wifi()
+    saved = adbmod.load_config()
+    if prev and prev != ssid:
+        saved["wifi_before_hotspot"] = prev
+        adbmod.save_config(saved)
+    # Starting the hotspot turns the phone's Wi-Fi off, which kills this adb connection, so run
+    # the Tether helper detached on the phone (it survives the disconnect).
+    try:
+        adb.shell(f"nohup sh -c 'CLASSPATH={DEX_REMOTE} app_process / Tether start' >/dev/null 2>&1 &",
+                  timeout=5, retry=False)
+    except Exception:
+        pass
+    time.sleep(6)
+    ok, msg = mac_join_wifi(ssid, password)
+    if not ok:
+        raise RuntimeError(f"Mac could not join hotspot '{ssid}': {msg}")
+    gw = ""
+    for _ in range(12):
+        time.sleep(1)
+        gw = mac_gateway()
+        if gw.startswith("192.168.") or gw.startswith("172.") or gw.startswith("10."):
+            break
+    if not gw:
+        raise RuntimeError("Joined the hotspot but no gateway address found")
+    addr = f"{gw}:5555"
+    adb._host("connect", addr, timeout=6)
+    # make sure the app's discovery finds the hotspot address next time
+    cfg2 = adbmod.load_config()
+    eps = [addr] + [e for e in (cfg2.get("endpoints") or []) if e != addr]
+    cfg2["endpoints"] = eps[:12]
+    adbmod.save_config(cfg2)
+    return f"{ssid} ({addr})"
+
+
+def hotspot_off(adb) -> None:
+    """Turn the phone hotspot off and rejoin the Wi-Fi the Mac was on before."""
+    from . import adb as adbmod
+    try:
+        tether(adb, "stop", timeout=10)
+    except Exception:
+        pass
+    prev = adbmod.load_config().get("wifi_before_hotspot")
+    if prev:
+        ok, _ = mac_join_wifi(prev)
+        if not ok:
+            # toggle Wi-Fi so macOS re-joins its preferred known network
+            dev = _mac_wifi_device()
+            subprocess.run(["networksetup", "-setairportpower", dev, "off"], capture_output=True)
+            time.sleep(2)
+            subprocess.run(["networksetup", "-setairportpower", dev, "on"], capture_output=True)
+
+
 # ---------------- helper app ----------------
 
 HELPER_PKG = "com.pradhyun.droidbridgehelper"
