@@ -138,6 +138,17 @@ def test_choose_skips_tv():
     assert a._choose(det) == ("192.168.1.5:46783", "network")
 
 
+def test_known_model_matches_underscore_form():
+    # getprop ro.product.model uses hyphens, `adb devices -l` uses underscores
+    det = adbmod.parse_devices_detailed(
+        "List of devices attached\n"
+        "192.168.1.5:5555 device product:m14xnnxx model:SM_M146B device:m14x\n")
+    a = adbmod.Adb()
+    a.address = ""
+    a.phone_model = "SM-M146B"
+    assert a._choose(det) == ("192.168.1.5:5555", "network")
+
+
 def test_ipv6_and_endpoint():
     ips = adbmod.parse_ipv6(IPV6_DUMP)
     assert ips == ["2001:db8:1:2:3:4:5:6", "2001:db8:7:8:9:a:b:c"]

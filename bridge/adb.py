@@ -144,9 +144,11 @@ def parse_devices_detailed(text: str) -> list[dict]:
 def _is_phone(d: dict, known_model: str = "") -> bool:
     """A device that looks like a phone: the model we connected to before, or anything that
     isn't obviously a TV (adb can also see Android TVs on the same network)."""
-    model = d.get("model", "")
+    # `adb devices -l` reports the model with underscores (SM_M146B) while `getprop
+    # ro.product.model` uses hyphens (SM-M146B), so compare them normalized.
+    model = d.get("model", "").replace("_", "-").upper()
     if known_model:
-        return model == known_model
+        return model == known_model.replace("_", "-").upper()
     low = (model + " " + d.get("device", "")).lower()
     return "tv" not in low
 
