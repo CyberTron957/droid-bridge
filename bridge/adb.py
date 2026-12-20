@@ -264,6 +264,14 @@ class Adb:
     def online(self) -> list[str]:
         return parse_devices(self._host("devices", timeout=5))
 
+    def _alive(self, serial: str, timeout: float = 4.0) -> bool:
+        try:
+            r = subprocess.run(["adb", "-s", serial, "shell", "echo", "ok"], capture_output=True,
+                               text=True, timeout=timeout)
+        except (subprocess.TimeoutExpired, FileNotFoundError):
+            return False
+        return r.returncode == 0 and "ok" in r.stdout
+
     def _try_connect(self, addr: str, timeout: float = 4.0) -> bool:
         # drop a stale offline entry first (adb connect then says "already connected" and does nothing)
         for line in self._host("devices", timeout=5).splitlines()[1:]:
@@ -287,6 +295,13 @@ class Adb:
                 self.selected = ""  # the old connection is gone
             if details:
                 chosen, via = self._choose(details)
+                if chosen and ":" in chosen and not chosen.startswith("127.0.0.1:") \
+                        and not self._alive(chosen):
+                    # adb still lists the endpoint as "device" but it no longer answers
+                    # (e.g. the phone left that Wi-Fi): drop it so another path can be tried
+                    self._host("disconnect", chosen, timeout=3)
+                    self.selected = ""
+                    chosen = ""
                 if chosen:
                     self.selected, self.via = chosen, via
                     self.learn()
