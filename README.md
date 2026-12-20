@@ -4,7 +4,7 @@ A lightweight macOS menu-bar app that brings Apple Continuity-style features to 
 pair. Everything goes over adb plus a small optional helper app on the phone — no cloud account, no
 server, no internet traffic.
 
-![Droid Bridge menu](docs/screenshots/menu.png)
+<img src="docs/screenshots/menu.png" alt="Droid Bridge menu" width="360" align="right">
 
 | Apple feature | Droid Bridge |
 |---|---|
@@ -58,7 +58,7 @@ adb -s <phone> shell am start -n com.droidbridge.helper/.MainActivity
 
 ## How it connects
 
-![Architecture diagram](docs/architecture.svg)
+<img src="docs/architecture.svg" alt="Architecture diagram" width="860">
 
 `bridge/adb.py` looks for the phone in this order:
 
