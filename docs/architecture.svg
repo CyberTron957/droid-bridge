@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <style>
+    .bg { fill: #f6f8fb; }
+    .panel { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.5; }
+    .mac { fill: #eef4ff; stroke: #4f7dd9; stroke-width: 1.5; }
+    .phone { fill: #eefaf1; stroke: #2f9e5b; stroke-width: 1.5; }
+    .title { fill: #1f2328; font-size: 26px; font-weight: 700; }
+    .subtitle { fill: #59636e; font-size: 13px; }
+    .h { fill: #1f2328; font-size: 15px; font-weight: 700; }
+    .t { fill: #1f2328; font-size: 12.5px; }
+    .muted { fill: #59636e; font-size: 11.5px; }
+    .pill { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+    .pilltext { fill: #1f2328; font-size: 12px; font-weight: 600; }
+    .lane { stroke: #8c959f; stroke-width: 2; fill: none; }
+    .arrow { fill: #8c959f; }
+    .bt { stroke: #8250df; }
+    .btfill { fill: #8250df; }
+    .bttext { fill: #8250df; }
+    .wifi { stroke: #1a7f37; }
+    .wififill { fill: #1a7f37; }
+    .wifi-text { fill: #1a7f37; }
+    .usb { stroke: #0969da; }
+    .usbfill { fill: #0969da; }
+    .usbtext { fill: #0969da; }
+    .footer { fill: #59636e; font-size: 12px; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .mac { fill: #121d33; stroke: #4f7dd9; }
+      .phone { fill: #10261a; stroke: #2f9e5b; }
+      .title, .h, .t, .pilltext { fill: #e6edf3; }
+      .subtitle, .muted, .footer { fill: #8b949e; }
+      .pill { fill: #161b22; stroke: #30363d; }
+      .lane { stroke: #6e7681; }
+      .arrow { fill: #6e7681; }
+      .bttext { fill: #bc8cff; }
+      .bt { stroke: #bc8cff; }
+      .btfill { fill: #bc8cff; }
+      .wifi-text { fill: #3fb950; }
+      .wifi { stroke: #3fb950; }
+      .wififill { fill: #3fb950; }
+      .usbtext { fill: #58a6ff; }
+      .usb { stroke: #58a6ff; }
+      .usbfill { fill: #58a6ff; }
+    }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="1200" height="720" rx="16"/>
+
+  <text class="title" x="40" y="48">Droid Bridge — how it connects</text>
+  <text class="subtitle" x="40" y="70">Mac menu-bar app ↔ Android phone over adb, with automatic transport fallback. No cloud, no account.</text>
+
+  <!-- Mac panel -->
+  <rect class="panel" x="30" y="96" width="300" height="470" rx="14"/>
+  <text class="h" x="50" y="128">macOS</text>
+  <text class="muted" x="50" y="146">menu-bar app (rumps)</text>
+
+  <rect class="mac" x="48" y="162" width="264" height="92" rx="10"/>
+  <text class="h" x="62" y="186">Droid Bridge  app.py</text>
+  <text class="t" x="62" y="206">Clipboard sync · notifications</text>
+  <text class="t" x="62" y="223">files · photos · SMS · media</text>
+  <text class="t" x="62" y="240">hotspot · reconnect watchdog</text>
+
+  <rect class="panel" x="48" y="268" width="264" height="70" rx="10"/>
+  <text class="h" x="62" y="292">bridge/adb.py</text>
+  <text class="t" x="62" y="310">finds the phone, pins adb -s,</text>
+  <text class="t" x="62" y="326">remembers endpoints, falls back</text>
+
+  <rect class="panel" x="48" y="352" width="264" height="66" rx="10"/>
+  <text class="h" x="62" y="376">bridge/bt.py</text>
+  <text class="t" x="62" y="394">RFCOMM client → 127.0.0.1:15555</text>
+  <text class="t" x="62" y="409">exposes the Bluetooth link to adb</text>
+
+  <rect class="panel" x="48" y="432" width="126" height="60" rx="10"/>
+  <text class="h" x="60" y="456">scrcpy</text>
+  <text class="muted" x="60" y="474">screen mirror</text>
+
+  <rect class="panel" x="186" y="432" width="126" height="60" rx="10"/>
+  <text class="h" x="198" y="456">sms_server</text>
+  <text class="muted" x="198" y="474">127.0.0.1:8766</text>
+
+  <rect class="panel" x="48" y="506" width="264" height="44" rx="10"/>
+  <text class="t" x="62" y="526">adb client  ·  USB / TCP / Bluetooth</text>
+  <text class="muted" x="62" y="541">pinned to the phone's adb serial</text>
+
+  <!-- Transport lanes -->
+  <!-- USB -->
+  <line class="lane usb" x1="330" y1="180" x2="868" y2="180"/>
+  <polygon class="usbfill" points="868,180 856,174 856,186"/>
+  <rect class="pill" x="430" y="160" width="120" height="24" rx="12"/>
+  <text class="usbtext" x="490" y="176" text-anchor="middle" font-size="12">USB debugging</text>
+  <text class="muted" x="565" y="176">adb over cable</text>
+
+  <!-- Wi-Fi -->
+  <line class="lane wifi" x1="330" y1="320" x2="868" y2="320"/>
+  <polygon class="wififill" points="868,320 856,314 856,326"/>
+  <rect class="pill" x="380" y="286" width="330" height="24" rx="12"/>
+  <text class="wifi-text" x="545" y="302" text-anchor="middle">Same Wi-Fi / phone hotspot / IPv6 — adb TCP</text>
+  <text class="muted" x="545" y="340" text-anchor="middle">helper mDNS _droidbridge._tcp → :27185/status → adb port</text>
+  <text class="muted" x="545" y="358" text-anchor="middle">adb tcpip 5555 · remembered IPv4/IPv6 endpoints</text>
+
+  <!-- Bluetooth -->
+  <line class="lane bt" x1="330" y1="440" x2="868" y2="440" stroke-dasharray="7 5"/>
+  <polygon class="btfill" points="868,440 856,434 856,446"/>
+  <rect class="pill" x="410" y="416" width="300" height="24" rx="12"/>
+  <text class="bttext" x="560" y="432" text-anchor="middle">Bluetooth RFCOMM — works with no Wi-Fi at all</text>
+  <text class="muted" x="560" y="460" text-anchor="middle">PING/PONG channel probe → RFCOMM → adbd 127.0.0.1:5555</text>
+
+  <!-- Phone panel -->
+  <rect class="panel" x="870" y="96" width="300" height="470" rx="14"/>
+  <text class="h" x="890" y="128">Android phone</text>
+  <text class="muted" x="890" y="146">adb daemon + helper app</text>
+
+  <rect class="phone" x="888" y="162" width="264" height="116" rx="10"/>
+  <text class="h" x="902" y="186">Droid Bridge Helper</text>
+  <text class="muted" x="902" y="202">com.droidbridge.helper</text>
+  <text class="t" x="902" y="222">• KeeperService — keeps adb_wifi_enabled=1</text>
+  <text class="t" x="902" y="239">• StatusServer :27185 + mDNS advert</text>
+  <text class="t" x="902" y="256">• BtBridge — RFCOMM ↔ adbd :5555</text>
+  <text class="t" x="902" y="272">• BootReceiver — resets tcpip mode</text>
+
+  <rect class="panel" x="888" y="292" width="264" height="72" rx="10"/>
+  <text class="h" x="902" y="316">adbd</text>
+  <text class="t" x="902" y="334">USB · tcpip 5555 · wireless debugging</text>
+  <text class="t" x="902" y="350">shell commands from the Mac</text>
+
+  <rect class="panel" x="888" y="378" width="264" height="76" rx="10"/>
+  <text class="h" x="902" y="402">app_process helpers</text>
+  <text class="t" x="902" y="420">Clipboard.dex — get / set / watch</text>
+  <text class="t" x="902" y="437">Tether.dex — hotspot config/start/stop</text>
+
+  <rect class="panel" x="888" y="468" width="264" height="82" rx="10"/>
+  <text class="h" x="902" y="492">Android services</text>
+  <text class="t" x="902" y="510">dumpsys notification / battery / media</text>
+  <text class="t" x="902" y="527">content://sms · contacts</text>
+  <text class="t" x="902" y="544">ClipboardManager · TetheringManager</text>
+
+  <!-- Footer -->
+  <rect class="panel" x="30" y="590" width="1140" height="96" rx="14"/>
+  <text class="h" x="50" y="618">Connection order (automatic)</text>
+  <text class="footer" x="50" y="640">1. Saved address   2. USB / online adb device   3. Helper mDNS + HTTP status   4. adb mDNS</text>
+  <text class="footer" x="50" y="659">5. Remembered endpoints (IPv4 / IPv6)   6. Bluetooth RFCOMM bridge (any network)</text>
+  <text class="footer" x="50" y="678">On Wi-Fi the app prepares tcpip 5555 + helper mode, so Bluetooth takes over within seconds when the phone leaves Wi-Fi, and it switches back to Wi-Fi when the phone returns.</text>
+</svg>
