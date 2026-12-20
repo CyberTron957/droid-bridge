@@ -13,7 +13,7 @@ NOTIF_DUMP = """
     uid=10321 userId=0
     Notification(channel=messages pri=0 contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0x00000000 vis=PRIVATE)
       extras={
-        android.title=String (Amma)
+        android.title=String (Mom)
         android.text=String (Call me when free)
         android.subText=null
       }
@@ -35,7 +35,7 @@ NOTIF_DUMP = """
   NotificationRecord(0x0d4e5f60: pkg=org.telegram.messenger user=UserHandle{0} opPkg=org.telegram.messenger userId=0 uid=10350)
     Notification(channel=default pri=0 flags=0x0 color=0x00000000 vis=PRIVATE)
       extras={
-        android.title=String (Sriram)
+        android.title=String (Ravi)
         android.bigText=String (Sent the files, check once)
         android.text=null
       }
@@ -73,7 +73,7 @@ def test_notifications():
     assert len(notes) == 2
     assert notes[0]["pkg"] == "org.telegram.messenger"
     assert notes[0]["app"] == "Telegram"
-    assert notes[0]["title"] == "Sriram"
+    assert notes[0]["title"] == "Ravi"
     assert notes[0]["text"] == "Sent the files, check once"
     assert notes[1]["app"] == "WhatsApp"
     assert notes[1]["text"] == "Call me when free"
@@ -92,7 +92,7 @@ def test_samsung_name_flags():
     NotificationRecord(0x2: pkg=com.whatsapp user=UserHandle{0} id=1 importance=3)
       Notification(channel=messages flags=ONLY_ALERT_ONCE|AUTO_CANCEL)
         extras={
-          android.title=String (Amma)
+          android.title=String (Mom)
           android.text=String (Hi)
         }
         when=1797605219456/1797605219456
@@ -142,10 +142,10 @@ def test_known_model_matches_underscore_form():
     # getprop ro.product.model uses hyphens, `adb devices -l` uses underscores
     det = adbmod.parse_devices_detailed(
         "List of devices attached\n"
-        "192.168.1.5:5555 device product:m14xnnxx model:SM_M146B device:m14x\n")
+        "192.168.1.5:5555 device product:a54x model:SM_A546B device:a54x\n")
     a = adbmod.Adb()
     a.address = ""
-    a.phone_model = "SM-M146B"
+    a.phone_model = "SM-A546B"
     assert a._choose(det) == ("192.168.1.5:5555", "network")
 
 
