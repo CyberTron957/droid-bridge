@@ -4,7 +4,7 @@ A lightweight macOS menu-bar app that brings Apple Continuity-style features to 
 pair. Everything goes over adb plus a small optional helper app on the phone — no cloud account, no
 server, no internet traffic.
 
-<img src="docs/screenshots/menu.png" alt="Droid Bridge menu" width="360" align="right">
+<p align="center"><img src="docs/screenshots/menu.png" alt="Droid Bridge menu" width="280"></p>
 
 | Apple feature | Droid Bridge |
 |---|---|
