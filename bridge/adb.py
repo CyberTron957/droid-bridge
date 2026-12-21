@@ -83,6 +83,24 @@ class AdbError(RuntimeError):
     pass
 
 
+def release(adb: "Adb") -> None:
+    """Drop the adb transport so the phone can go back to sleep.
+
+    An idle wireless adb connection keeps the phone awake almost 100% of the time (the Wi-Fi
+    chip keeps transmitting and suspend is aborted), so on-demand actions disconnect when done.
+    A USB device stays plugged in — USB doesn't keep Wi-Fi awake."""
+    sel = adb.selected
+    if not sel:
+        return
+    if sel.startswith("127.0.0.1:"):
+        adb._host("disconnect", sel, timeout=3)
+        stop_bt_bridge()
+    elif ":" in sel:
+        adb._host("disconnect", sel, timeout=3)
+    adb.selected = ""
+    adb.via = ""
+
+
 def load_config() -> dict:
     try:
         return json.loads(CONFIG_FILE.read_text())
@@ -318,25 +336,46 @@ class Adb:
                     continue
                 # 1. the helper app on the phone (mDNS + HTTP status gives the current adb port)
                 lan_seen = False
+                connected = False
                 for ip, port in helper_adb_endpoints():
                     lan_seen = True
-                    self._try_connect(format_endpoint(ip, port))
+                    if self._try_connect(format_endpoint(ip, port)):
+                        connected = True
+                        break
                 # 2. adb's own mDNS discovery (same Wi-Fi / phone hotspot)
-                for addr in parse_mdns(self._host("mdns", "services", timeout=5)):
-                    lan_seen = True
-                    self._try_connect(addr)
-                # 3. remembered endpoints (IPv6 works from other networks)
-                for addr in self.endpoints[:4]:
-                    self._try_connect(addr, timeout=1.5)
+                if not connected:
+                    for addr in parse_mdns(self._host("mdns", "services", timeout=5)):
+                        lan_seen = True
+                        if self._try_connect(addr):
+                            connected = True
+                            break
+                # 3. remembered endpoints (IPv6 works from other networks). Stop at the first
+                #    one that answers: extra connections would keep the phone awake.
+                if not connected:
+                    for addr in self.endpoints[:4]:
+                        if self._try_connect(addr, timeout=1.5):
+                            connected = True
+                            break
                 # 4. Bluetooth fallback — only when the phone is not visible on the local Wi-Fi
                 #    (it is on mobile data or on a different Wi-Fi network)
-                if not self.selected and self.bt_enabled and not lan_seen and ensure_bt_bridge():
-                    self._try_connect(f"127.0.0.1:{BT_LOCAL_PORT}", timeout=3)
-                if self.use_tailscale:
+                if not connected and self.bt_enabled and not lan_seen and ensure_bt_bridge():
+                    connected = self._try_connect(f"127.0.0.1:{BT_LOCAL_PORT}", timeout=3)
+                if not connected and self.use_tailscale:
                     for peer in tailscale_peers():
                         for port in self.ports:
                             if self._try_connect(format_endpoint(peer["ip"], port)):
+                                connected = True
                                 break
+                        if connected:
+                            break
+            # re-check after connecting: the device list read above may predate the connection
+            details = parse_devices_detailed(self._host("devices", "-l", timeout=5))
+            if details:
+                chosen, via = self._choose(details)
+                if chosen:
+                    self.selected, self.via = chosen, via
+                    self.learn()
+                    return chosen
             if time.time() >= end:
                 return None
             time.sleep(0.5)

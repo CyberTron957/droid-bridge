@@ -48,8 +48,11 @@ def api_threads(limit: int = DEFAULT_LIMIT) -> dict:
             adb = _get_adb()
             if not adb.ensure(wait=2):
                 raise ConnectionError("Phone not connected")
-            contacts = _contacts_cached(adb)
-            msgs = smsmod.fetch_messages(adb, since_ms=smsmod.now_ms() - 180 * 86400_000)
+            try:
+                contacts = _contacts_cached(adb)
+                msgs = smsmod.fetch_messages(adb, since_ms=smsmod.now_ms() - 180 * 86400_000)
+            finally:
+                adbmod.release(adb)
             threads = smsmod.build_threads(msgs, contacts)
             for t in threads:
                 t["display"] = t["name"] or smsmod.pretty_number(t["address"])
@@ -67,8 +70,11 @@ def api_messages(thread_id: int, limit: int = DEFAULT_LIMIT) -> dict:
         adb = _get_adb()
         if not adb.ensure(wait=2):
             raise ConnectionError("Phone not connected")
-        contacts = _contacts_cached(adb)
-        msgs = smsmod.fetch_messages(adb, thread_id=thread_id)
+        try:
+            contacts = _contacts_cached(adb)
+            msgs = smsmod.fetch_messages(adb, thread_id=thread_id)
+        finally:
+            adbmod.release(adb)
         total = len(msgs)
         if limit > 0:
             msgs = msgs[:limit]  # fetch is date DESC, so the first rows are the newest

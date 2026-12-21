@@ -8,8 +8,8 @@ server, no internet traffic.
 
 | Apple feature | Droid Bridge |
 |---|---|
-| Universal Clipboard | Clipboard sync both ways, automatic (toggle in the menu) |
-| Notification mirroring | Phone notifications appear as Mac notifications; recent ones are listed in the menu (click to copy the text) |
+| Universal Clipboard | "Copy Mac Clipboard → Phone" / "Paste Phone Clipboard → Mac" on click |
+| Notification check | "Check Phone Now" fetches battery, media and notifications in one request; recent ones are listed in the menu (click to copy the text) and new ones alert when "Alert on New Notifications" is on |
 | Messages | "Messages (SMS)…" opens a local two-pane SMS viewer (threads, contact names, unread counts, auto-refresh) at `http://127.0.0.1:8766/`; shows the 5 newest conversations and the last 5 messages by default, with "Show all" / "Show earlier" buttons |
 | AirDrop | "Send File to Phone…" → saved to the phone's `Download` folder |
 | Photos | "Save Latest Photo to Mac" → pulls the newest camera photo to `~/Downloads/FromPhone` |
@@ -18,8 +18,8 @@ server, no internet traffic.
 | Screen Mirroring | "Mirror Screen (scrcpy)" (unlocks the phone first if needed) |
 | Unlock | "Unlock Phone" wakes the phone and swipes past the lock screen; "Set Phone PIN…" stores the screen-lock PIN locally so unlock and mirror can enter it |
 | Personal Hotspot | "Turn On Phone Hotspot & Connect" / "Turn Off Hotspot & Rejoin Wi-Fi" |
-| Status | Battery % (and charging bolt) in the menu bar, device name, connection type |
-| Reconnecting | Title shows `Droid ⟳` and a "Reconnecting…" notification when the link drops; "Reconnected" when it is back |
+| Status | Last checked battery % (and charging bolt) in the menu bar, device name, time of last check |
+| On-click only | Nothing talks to the phone in the background: each menu action connects on demand and disconnects when done, so the phone can sleep. An idle wireless adb link keeps the phone awake almost 100% of the time, so there is no background worker, clipboard daemon or polling |
 
 ## Requirements
 
@@ -92,14 +92,13 @@ Rebuild the APK after changing `helper/src` with `python helper/build.py` (no Gr
 
 ### Same Wi-Fi, then Bluetooth fallback
 
-While connected on the same Wi-Fi the app switches the phone to `adb tcpip 5555` + helper tcpip mode
-in the background, so adb keeps working over Wi-Fi on port 5555 and Bluetooth takes over by itself
-within a few seconds when the phone leaves that Wi-Fi (mobile data or another network). The
-Bluetooth bridge only runs while it is needed: on Wi-Fi/USB the app stops it and disconnects the
-Bluetooth adb link, and it refuses to fall back to Bluetooth while the phone is still visible on
-the local network. When the
-phone is back on the same Wi-Fi, the app checks every 30 s and switches back from Bluetooth
-automatically. Connection changes are logged in `~/Library/Application Support/DroidBridge/app.log`
+The app is on-click only: each menu action finds the phone, runs its request and disconnects the
+adb link when done, so the phone goes back to sleep (an idle wireless adb connection keeps it
+awake). **Use Bluetooth Link (any network)** switches the phone to `adb tcpip 5555` + helper tcpip
+mode so adb works over Wi-Fi on port 5555 and Bluetooth can take over when the phone is not
+visible on the local network (mobile data or another network). On Wi-Fi/USB the app stops the
+Bluetooth bridge and refuses to use Bluetooth while the phone is still visible on the local
+network. Actions are logged in `~/Library/Application Support/DroidBridge/app.log`
 (the bridge's own log is `bt.log`).
 
 ### Bluetooth link (works with no Wi-Fi / any network)
