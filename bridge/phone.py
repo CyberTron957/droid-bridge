@@ -11,6 +11,25 @@ from pathlib import Path
 DEX_LOCAL = Path(__file__).resolve().parent.parent / "android" / "clipboard.dex"
 DEX_REMOTE = "/data/local/tmp/droidclipboard.dex"
 
+# One adb round-trip for battery + media + screen state + notifications. The dumps are filtered
+# on the phone: the raw notification dump is ~700 KB per poll (~10 GB/day over Wi-Fi), the
+# filtered one is ~2 KB and parses to the same result.
+META_MEDIA = "@@MEDIA@@"
+META_POWER = "@@POWER@@"
+META_NOTIF = "@@NOTIF@@"
+META_COMMAND = (
+    "dumpsys battery | grep -E '^  (level|status):'; "
+    f"echo {META_MEDIA}; "
+    "dumpsys media_session | grep -E 'MediaSessionRecord|package=|metadata:|state=PlaybackState'; "
+    f"echo {META_POWER}; "
+    "dumpsys power 2>/dev/null | grep -m1 mWakefulness=; "
+    f"echo {META_NOTIF}; "
+    "dumpsys notification --noredact | "
+    "grep -E 'NotificationRecord\\(|[[:space:]]*(android\\.title=|android\\.text=|android\\.bigText=|"
+    "android\\.summaryText=|android\\.subText=|tickerText=|when=|mUpdateTimeMs=|mCreationTimeMs=)' | "
+    "grep -v NotificationChannel"
+)
+
 APP_NAMES = {
     "com.whatsapp": "WhatsApp",
     "com.whatsapp.w4b": "WhatsApp Business",

@@ -318,33 +318,45 @@ class BridgeApp(rumps.App):
                     pass
 
             if time.time() >= next_meta:
-                next_meta = time.time() + (20.0 if adb.via == "bluetooth" else 3.0)
+                awake = True
                 try:
-                    bat = phonemod.parse_battery(adb.shell("dumpsys", "battery", timeout=8))
-                    self._set(battery=bat["level"], charging=bat["charging"])
-                except adbmod.AdbError:
-                    pass
-                try:
-                    media = phonemod.parse_media(adb.shell("dumpsys", "media_session", timeout=8))
-                    self._set(media=media)
-                except adbmod.AdbError:
-                    pass
-                try:
-                    notes = phonemod.parse_notifications(adb.shell("dumpsys", "notification", "--noredact", timeout=10))
-                    keys = {n["key"] for n in notes}
-                    if seen is None:
-                        seen = keys
-                    else:
-                        fresh = [n for n in notes if n["key"] not in seen]
-                        seen = keys
-                        if fresh:
-                            with self.lock:
-                                self.state["recent"] = (fresh + self.state["recent"])[:10]
-                            if self.notify_on:
+                    meta = adb.shell(phonemod.META_COMMAND, timeout=12)
+                    bat_s, _, rest = meta.partition(phonemod.META_MEDIA)
+                    media_s, _, rest = rest.partition(phonemod.META_POWER)
+                    power_s, _, notif_s = rest.partition(phonemod.META_NOTIF)
+                    awake = "mWakefulness=Awake" in power_s
+                    try:
+                        bat = phonemod.parse_battery(bat_s)
+                        self._set(battery=bat["level"], charging=bat["charging"])
+                    except Exception:
+                        pass
+                    try:
+                        self._set(media=phonemod.parse_media(media_s))
+                    except Exception:
+                        pass
+                    try:
+                        notes = phonemod.parse_notifications(notif_s)
+                        keys = {n["key"] for n in notes}
+                        if seen is None:
+                            seen = keys
+                        else:
+                            fresh = [n for n in notes if n["key"] not in seen]
+                            seen = keys
+                            if fresh:
                                 with self.lock:
-                                    self.pending_alerts.extend(fresh)
+                                    self.state["recent"] = (fresh + self.state["recent"])[:10]
+                                if self.notify_on:
+                                    with self.lock:
+                                        self.pending_alerts.extend(fresh)
+                    except Exception:
+                        pass
                 except adbmod.AdbError:
                     pass
+                if adb.via == "bluetooth":
+                    next_meta = time.time() + 20.0
+                else:
+                    # Slow down while the phone sleeps: the poll itself wakes Wi-Fi.
+                    next_meta = time.time() + (5.0 if awake else 20.0)
             time.sleep(0.2)
 
     # ---------------- UI ----------------
