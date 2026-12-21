@@ -38,33 +38,43 @@ def _contacts_cached(adb) -> dict:
     return _contacts
 
 
-def api_threads() -> dict:
+DEFAULT_LIMIT = 5
+
+
+def api_threads(limit: int = DEFAULT_LIMIT) -> dict:
+    """Top conversations (newest first). limit=0 returns all of them."""
     with _lock:
-        if _threads_cache["data"] is not None and time.time() - _threads_cache["at"] < 5:
-            return _threads_cache["data"]
-        adb = _get_adb()
-        if not adb.ensure(wait=2):
-            raise ConnectionError("Phone not connected")
-        contacts = _contacts_cached(adb)
-        msgs = smsmod.fetch_messages(adb, since_ms=smsmod.now_ms() - 180 * 86400_000)
-        threads = smsmod.build_threads(msgs, contacts)
-        for t in threads:
-            t["display"] = t["name"] or smsmod.pretty_number(t["address"])
-        data = {"threads": threads, "fetched_at": smsmod.now_ms()}
-        _threads_cache.update(at=time.time(), data=data)
-        return data
+        if _threads_cache["data"] is None or time.time() - _threads_cache["at"] >= 5:
+            adb = _get_adb()
+            if not adb.ensure(wait=2):
+                raise ConnectionError("Phone not connected")
+            contacts = _contacts_cached(adb)
+            msgs = smsmod.fetch_messages(adb, since_ms=smsmod.now_ms() - 180 * 86400_000)
+            threads = smsmod.build_threads(msgs, contacts)
+            for t in threads:
+                t["display"] = t["name"] or smsmod.pretty_number(t["address"])
+            data = {"threads": threads, "fetched_at": smsmod.now_ms()}
+            _threads_cache.update(at=time.time(), data=data)
+        all_threads = _threads_cache["data"]["threads"]
+        out = all_threads if limit <= 0 else all_threads[:limit]
+        return {"threads": out, "total_threads": len(all_threads),
+                "fetched_at": _threads_cache["data"]["fetched_at"]}
 
 
-def api_messages(thread_id: int) -> dict:
+def api_messages(thread_id: int, limit: int = DEFAULT_LIMIT) -> dict:
+    """Messages in a conversation, oldest first. By default only the latest `limit`; limit=0 = all."""
     with _lock:
         adb = _get_adb()
         if not adb.ensure(wait=2):
             raise ConnectionError("Phone not connected")
         contacts = _contacts_cached(adb)
         msgs = smsmod.fetch_messages(adb, thread_id=thread_id)
+        total = len(msgs)
+        if limit > 0:
+            msgs = msgs[:limit]  # fetch is date DESC, so the first rows are the newest
         msgs.reverse()  # oldest first for display
         name = smsmod.contact_name(msgs[0]["address"], contacts) if msgs else ""
-        return {"thread_id": thread_id, "messages": msgs, "name": name,
+        return {"thread_id": thread_id, "messages": msgs, "total": total, "name": name,
                 "address": smsmod.pretty_number(msgs[0]["address"]) if msgs else ""}
 
 
@@ -89,11 +99,14 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 self._send(200, WEB.read_bytes(), "text/html; charset=utf-8")
             elif u.path == "/api/threads":
-                self._json(api_threads())
+                q = parse_qs(u.query)
+                limit = int(q.get("limit", [str(DEFAULT_LIMIT)])[0])
+                self._json(api_threads(limit))
             elif u.path == "/api/messages":
                 q = parse_qs(u.query)
                 tid = int(q.get("thread_id", ["0"])[0])
-                self._json(api_messages(tid))
+                limit = int(q.get("limit", [str(DEFAULT_LIMIT)])[0])
+                self._json(api_messages(tid, limit))
             else:
                 self._json({"error": "not found"}, 404)
         except ConnectionError as e:

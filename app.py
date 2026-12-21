@@ -101,6 +101,8 @@ class BridgeApp(rumps.App):
             rumps.MenuItem("⏭ Next Track", callback=self.act_media_next),
             rumps.MenuItem("⏮ Previous Track", callback=self.act_media_prev),
             rumps.separator,
+            rumps.MenuItem("Unlock Phone", callback=self.act_unlock),
+            rumps.MenuItem("Set Phone PIN…", callback=self.act_set_pin),
             rumps.MenuItem("Mirror Screen (scrcpy)", callback=self.act_mirror),
             rumps.MenuItem("Install Helper on Phone", callback=self.act_install_helper),
             rumps.MenuItem("Turn On Phone Hotspot & Connect", callback=self.act_hotspot),
@@ -216,6 +218,10 @@ class BridgeApp(rumps.App):
 
     def _connect_and_run(self):
         adb = self.adb
+        if adb.via in ("network", "usb"):
+            # on the same Wi-Fi (or USB): don't hold a Bluetooth link open
+            adbmod.stop_bt_bridge()
+            adb._host("disconnect", f"127.0.0.1:{adbmod.BT_LOCAL_PORT}", timeout=3)
         phonemod.push_dex(adb)
         d = phonemod.start_clipboard_daemon(adb)
         with self.daemon_lock:
@@ -306,6 +312,7 @@ class BridgeApp(rumps.App):
                         if adb._try_connect(addr, timeout=2):
                             _log(f"phone reachable on Wi-Fi again at {addr}; switching back from Bluetooth")
                             adb._host("disconnect", f"127.0.0.1:{adbmod.BT_LOCAL_PORT}", timeout=3)
+                            adbmod.stop_bt_bridge()
                             return
                 except Exception:
                     pass
@@ -546,13 +553,47 @@ class BridgeApp(rumps.App):
     def act_media_prev(self, _):
         self._key(88)
 
+    def act_unlock(self, _):
+        if not self._need_phone():
+            return
+
+        def go():
+            pin = adbmod.load_config().get("phone_pin", "")
+            if not phonemod.unlock(self.adb, pin):
+                rumps.alert("Droid Bridge", "The phone is still locked. If it has a screen-lock PIN, "
+                                            "set it from the menu (Set Phone PIN…) and try again.")
+
+        self._bg(go)
+
+    def act_set_pin(self, _):
+        script = ('display dialog "Enter the phone\'s screen-lock PIN (stored only on this Mac). '
+                  'Leave empty to clear." default answer "" with hidden answer '
+                  'buttons {"Cancel", "Save"} default button "Save" with title "Droid Bridge"')
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+        if r.returncode != 0:
+            return
+        m = re.search(r"text returned:(.*)", r.stdout, re.S)
+        pin = m.group(1).strip() if m else ""
+        cfg = adbmod.load_config()
+        if pin:
+            cfg["phone_pin"] = pin
+        else:
+            cfg.pop("phone_pin", None)
+        adbmod.save_config(cfg)
+
     def act_mirror(self, _):
         if not self._need_phone():
             return
-        try:
-            phonemod.mirror(self.adb)
-        except Exception as e:
-            rumps.alert("Droid Bridge", f"Couldn't start scrcpy: {e}")
+
+        def go():
+            try:
+                if phonemod.is_locked(self.adb):
+                    phonemod.unlock(self.adb, adbmod.load_config().get("phone_pin", ""))
+                phonemod.mirror(self.adb)
+            except Exception as e:
+                rumps.alert("Droid Bridge", f"Couldn't start scrcpy: {e}")
+
+        self._bg(go)
 
     def act_install_helper(self, _):
         if not self._need_phone():

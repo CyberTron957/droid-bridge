@@ -10,12 +10,13 @@ server, no internet traffic.
 |---|---|
 | Universal Clipboard | Clipboard sync both ways, automatic (toggle in the menu) |
 | Notification mirroring | Phone notifications appear as Mac notifications; recent ones are listed in the menu (click to copy the text) |
-| Messages | "Messages (SMS)…" opens a local two-pane SMS viewer (threads, contact names, unread counts, auto-refresh) at `http://127.0.0.1:8766/` |
+| Messages | "Messages (SMS)…" opens a local two-pane SMS viewer (threads, contact names, unread counts, auto-refresh) at `http://127.0.0.1:8766/`; shows the 5 newest conversations and the last 5 messages by default, with "Show all" / "Show earlier" buttons |
 | AirDrop | "Send File to Phone…" → saved to the phone's `Download` folder |
 | Photos | "Save Latest Photo to Mac" → pulls the newest camera photo to `~/Downloads/FromPhone` |
 | Handoff | "Open Link on Phone…" (uses the Mac clipboard URL) / "Open Phone Link on Mac" |
 | Now Playing | Shows the phone's current track; Play/Pause, Next, Previous from the menu |
-| Screen Mirroring | "Mirror Screen (scrcpy)" |
+| Screen Mirroring | "Mirror Screen (scrcpy)" (unlocks the phone first if needed) |
+| Unlock | "Unlock Phone" wakes the phone and swipes past the lock screen; "Set Phone PIN…" stores the screen-lock PIN locally so unlock and mirror can enter it |
 | Personal Hotspot | "Turn On Phone Hotspot & Connect" / "Turn Off Hotspot & Rejoin Wi-Fi" |
 | Status | Battery % (and charging bolt) in the menu bar, device name, connection type |
 | Reconnecting | Title shows `Droid ⟳` and a "Reconnecting…" notification when the link drops; "Reconnected" when it is back |
@@ -93,7 +94,10 @@ Rebuild the APK after changing `helper/src` with `python helper/build.py` (no Gr
 
 While connected on the same Wi-Fi the app switches the phone to `adb tcpip 5555` + helper tcpip mode
 in the background, so adb keeps working over Wi-Fi on port 5555 and Bluetooth takes over by itself
-within a few seconds when the phone leaves that Wi-Fi (mobile data or another network). When the
+within a few seconds when the phone leaves that Wi-Fi (mobile data or another network). The
+Bluetooth bridge only runs while it is needed: on Wi-Fi/USB the app stops it and disconnects the
+Bluetooth adb link, and it refuses to fall back to Bluetooth while the phone is still visible on
+the local network. When the
 phone is back on the same Wi-Fi, the app checks every 30 s and switches back from Bluetooth
 automatically. Connection changes are logged in `~/Library/Application Support/DroidBridge/app.log`
 (the bridge's own log is `bt.log`).

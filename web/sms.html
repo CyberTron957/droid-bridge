@@ -43,6 +43,8 @@
   .t-time { color: var(--muted); font-size: 12px; flex: none; }
   .t-prev { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .badge { background: var(--badge); color: #fff; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 1px 7px; flex: none; }
+  .more { display: block; width: 100%; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--accent); font-size: 13px; cursor: pointer; text-align: center; }
+  .more:hover { background: var(--hover); }
   /* main */
   .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--panel); }
   .empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; text-align: center; padding: 24px; }
@@ -99,6 +101,10 @@ let messages = [];
 let search = "";
 let lastThreadsJson = "";
 let lastMsgsJson = "";
+let totalThreads = 0;
+let totalMessages = 0;
+let showAllThreads = false;
+let showAllMessages = false;
 
 function esc(s) {
   return (s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -139,10 +145,12 @@ async function getJSON(url) {
 
 async function loadThreads() {
   try {
-    const data = await getJSON("/api/threads");
+    const all = showAllThreads || !!search.trim();
+    const data = await getJSON("/api/threads?limit=" + (all ? 0 : 5));
     showError("");
     threads = data.threads;
-    const j = JSON.stringify(threads);
+    totalThreads = data.total_threads;
+    const j = JSON.stringify([threads, totalThreads, showAllThreads, search]);
     if (j !== lastThreadsJson) { lastThreadsJson = j; renderThreads(); }
   } catch (e) {
     showError("Phone not reachable: " + e.message + " — retrying…");
@@ -154,6 +162,8 @@ function renderThreads() {
   const list = threads.filter((t) => !q || t.display.toLowerCase().includes(q) || (t.address || "").toLowerCase().includes(q) || (t.last_body || "").toLowerCase().includes(q));
   const el = $("threads");
   if (!list.length) { el.innerHTML = '<div style="padding:20px;color:var(--muted)">No conversations</div>'; return; }
+  const more = (!showAllThreads && !q && totalThreads > list.length)
+    ? `<button class="more" id="show-all-threads">Show all ${totalThreads} conversations</button>` : "";
   el.innerHTML = list.map((t) => `
     <div class="thread ${selected === t.thread_id ? "sel" : ""}" data-id="${t.thread_id}">
       <div class="avatar">${esc(initial(t.display))}</div>
@@ -162,13 +172,15 @@ function renderThreads() {
         <div class="t-prev">${t.last_type === 2 ? "You: " : ""}${esc(t.last_body.replace(/\s+/g, " "))}</div>
       </div>
       ${t.unread ? `<span class="badge">${t.unread}</span>` : ""}
-    </div>`).join("");
+    </div>`).join("") + more;
   el.querySelectorAll(".thread").forEach((n) => n.addEventListener("click", () => selectThread(Number(n.dataset.id))));
+  const btn = $("show-all-threads");
+  if (btn) btn.addEventListener("click", () => { showAllThreads = true; loadThreads(); });
 }
 
 function selectThread(id) {
   if (selected === id) return;
-  selected = id; messages = []; lastMsgsJson = ""; renderThreads();
+  selected = id; messages = []; lastMsgsJson = ""; showAllMessages = false; totalMessages = 0; renderThreads();
   $("empty").style.display = "none"; $("chat").style.display = "flex";
   loadMessages(true);
 }
@@ -176,10 +188,11 @@ function selectThread(id) {
 async function loadMessages(scroll) {
   if (selected === null) return;
   try {
-    const data = await getJSON("/api/messages?thread_id=" + selected);
+    const data = await getJSON("/api/messages?thread_id=" + selected + "&limit=" + (showAllMessages ? 0 : 5));
     showError("");
     messages = data.messages;
-    const j = JSON.stringify([data.name, data.address, messages.length, messages.length ? messages[messages.length - 1].id : 0]);
+    totalMessages = data.total || messages.length;
+    const j = JSON.stringify([data.name, data.address, messages.length, totalMessages, showAllMessages, messages.length ? messages[messages.length - 1].id : 0]);
     $("who").textContent = data.name || data.address || "";
     $("sub").textContent = data.name ? data.address : "";
     if (j !== lastMsgsJson || scroll) { lastMsgsJson = j; renderMessages(scroll); }
@@ -190,7 +203,8 @@ async function loadMessages(scroll) {
 
 function renderMessages(scroll) {
   const el = $("msgs");
-  let html = "";
+  let html = totalMessages > messages.length
+    ? `<button class="more" id="load-earlier">Show earlier messages (${totalMessages - messages.length} older)</button>` : "";
   let lastDay = "";
   let prevDir = "";
   messages.forEach((m) => {
@@ -207,10 +221,12 @@ function renderMessages(scroll) {
     }
   });
   el.innerHTML = html || '<div class="empty">No messages</div>';
+  const earlier = $("load-earlier");
+  if (earlier) earlier.addEventListener("click", () => { showAllMessages = true; loadMessages(false).then(() => { $("msgs").scrollTop = 0; }); });
   if (scroll) el.scrollTop = el.scrollHeight;
 }
 
-$("search").addEventListener("input", (e) => { search = e.target.value; renderThreads(); });
+$("search").addEventListener("input", (e) => { search = e.target.value; loadThreads(); });
 loadThreads();
 setInterval(loadThreads, 8000);
 setInterval(() => { if (selected !== null) loadMessages(false); }, 4000);

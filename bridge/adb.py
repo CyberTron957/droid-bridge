@@ -36,6 +36,8 @@ def bt_port_open(port: int = BT_LOCAL_PORT) -> bool:
 
 
 def stop_bt_bridge() -> None:
+    """Stop the Bluetooth bridge process (including any stale copies from earlier runs) and
+    drop the adb connection that went through it."""
     global _bt_proc
     if _bt_proc is not None:
         try:
@@ -43,6 +45,10 @@ def stop_bt_bridge() -> None:
         except Exception:
             pass
         _bt_proc = None
+    try:
+        subprocess.run(["pkill", "-f", f"bridge.bt --port {BT_LOCAL_PORT}"], capture_output=True, timeout=5)
+    except Exception:
+        pass
 
 
 def ensure_bt_bridge(wait: float = 8.0, port: int = BT_LOCAL_PORT) -> bool:
@@ -311,17 +317,20 @@ class Adb:
                 if self.address and self._try_connect(self.address):
                     continue
                 # 1. the helper app on the phone (mDNS + HTTP status gives the current adb port)
+                lan_seen = False
                 for ip, port in helper_adb_endpoints():
+                    lan_seen = True
                     self._try_connect(format_endpoint(ip, port))
                 # 2. adb's own mDNS discovery (same Wi-Fi / phone hotspot)
                 for addr in parse_mdns(self._host("mdns", "services", timeout=5)):
+                    lan_seen = True
                     self._try_connect(addr)
                 # 3. remembered endpoints (IPv6 works from other networks)
                 for addr in self.endpoints[:4]:
                     self._try_connect(addr, timeout=1.5)
-                # 4. Bluetooth fallback (only when no Wi-Fi/LAN path worked: phone on mobile data
-                #    or on a different Wi-Fi network)
-                if not self.selected and self.bt_enabled and ensure_bt_bridge():
+                # 4. Bluetooth fallback — only when the phone is not visible on the local Wi-Fi
+                #    (it is on mobile data or on a different Wi-Fi network)
+                if not self.selected and self.bt_enabled and not lan_seen and ensure_bt_bridge():
                     self._try_connect(f"127.0.0.1:{BT_LOCAL_PORT}", timeout=3)
                 if self.use_tailscale:
                     for peer in tailscale_peers():

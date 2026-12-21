@@ -244,6 +244,38 @@ def mirror(adb, scrcpy: str = "scrcpy"):
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def is_locked(adb) -> bool:
+    try:
+        out = adb.shell("dumpsys", "window", timeout=8)
+    except Exception:
+        return False
+    return "mDreamingLockscreen=true" in out or "mShowingLockscreen=true" in out
+
+
+def unlock(adb, pin: str = "") -> bool:
+    """Wake the phone and get past the lock screen: swipe up, then enter `pin` if one is set."""
+    adb.shell("input", "keyevent", "224", timeout=8)  # KEYCODE_WAKEUP
+    time.sleep(0.4)
+    try:
+        pwr = adb.shell("dumpsys", "power", timeout=5)
+        if "mWakefulness=Dozing" in pwr or "mWakefulness=Asleep" in pwr:
+            adb.shell("input", "keyevent", "26", timeout=8)  # POWER
+            time.sleep(0.5)
+    except Exception:
+        pass
+    adb.shell("wm", "dismiss-keyguard", timeout=8)
+    time.sleep(0.3)
+    if is_locked(adb):
+        adb.shell("input", "swipe", "540", "1900", "540", "400", "150", timeout=8)
+        time.sleep(0.5)
+    if pin and is_locked(adb):
+        adb.shell("input", "text", pin, timeout=8)
+        time.sleep(0.3)
+        adb.shell("input", "keyevent", "66", timeout=8)  # ENTER
+        time.sleep(0.8)
+    return not is_locked(adb)
+
+
 # ---------------- bluetooth link ----------------
 
 def helper_mode(host: str, tcpip: bool, port: int = 27185, timeout: float = 3.0) -> bool:
