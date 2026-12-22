@@ -290,12 +290,9 @@ class BridgeApp(rumps.App):
     def _render_menu(self, st):
         bat = st["battery"]
         bolt = " ⚡" if st["charging"] else ""
+        # the menu bar shows only the phone icon; battery is in the status line inside the menu
         if not self._icon_ok:
-            self.title = f"📱 {bat}%{bolt}" if bat is not None else "📱"
-        elif bat is not None:
-            self.title = f" {bat}%{bolt}"
-        else:
-            self.title = ""
+            self.title = "📱"
         if st["connected"]:
             line = f"Connected over {st['via']}"
             if st["name"]:
