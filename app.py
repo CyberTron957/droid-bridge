@@ -54,9 +54,35 @@ def trunc(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def phone_icon_path() -> str:
+    """Render the macOS SF Symbol "iphone" to a template PNG for the menu bar (cached)."""
+    p = adbmod.CONFIG_DIR / "phone_icon.png"
+    if p.exists():
+        return str(p)
+    try:
+        import AppKit
+        img = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("iphone", "Droid Bridge")
+        if img is None:
+            return ""
+        cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(16, 0)
+        img = img.imageWithSymbolConfiguration_(cfg)
+        rep = AppKit.NSBitmapImageRep.imageRepWithData_(img.TIFFRepresentation())
+        data = rep.representationUsingType_properties_(AppKit.NSBitmapImageFileTypePNG, {})
+        p.parent.mkdir(parents=True, exist_ok=True)
+        data.writeToFile_atomically_(str(p), True)
+        return str(p)
+    except Exception:
+        return ""
+
+
 class BridgeApp(rumps.App):
     def __init__(self):
-        super().__init__("Droid Bridge", title="Droid ○", quit_button=None)
+        icon = phone_icon_path()
+        super().__init__("Droid Bridge", title="" if icon else "📱", quit_button=None)
+        self._icon_ok = bool(icon)
+        if icon:
+            self.icon = icon
+            self.template = True
         self.cfg = adbmod.load_config()
         self.notify_on = self.cfg.get("notifications", True)
         self.adb = adbmod.Adb()
@@ -234,12 +260,8 @@ class BridgeApp(rumps.App):
     def _render_menu(self, st):
         bat = st["battery"]
         bolt = " ⚡" if st["charging"] else ""
-        if st.get("busy"):
-            self.title = "Droid …"
-        elif bat is not None:
-            self.title = f"Droid {bat}%{bolt}"
-        else:
-            self.title = "Droid ○"
+        if not self._icon_ok:
+            self.title = "📱"
         if st["connected"]:
             line = f"Connected over {st['via']}"
             if st["name"]:
