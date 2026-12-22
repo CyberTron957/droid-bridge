@@ -15,7 +15,9 @@ import threading
 import time
 from pathlib import Path
 
+import objc
 import rumps
+from AppKit import NSObject
 
 from bridge import adb as adbmod
 from bridge import phone as phonemod
@@ -75,6 +77,23 @@ def phone_icon_path() -> str:
         return ""
 
 
+class _MenuOpenDelegate(NSObject):
+    """NSMenu delegate: fires when the menu-bar icon's menu is opened."""
+
+    def initWithCallback_(self, callback):
+        self = objc.super(_MenuOpenDelegate, self).init()
+        if self is None:
+            return None
+        self.callback = callback
+        return self
+
+    def menuWillOpen_(self, menu):
+        try:
+            self.callback()
+        except Exception:
+            pass
+
+
 class BridgeApp(rumps.App):
     def __init__(self):
         icon = phone_icon_path()
@@ -89,7 +108,7 @@ class BridgeApp(rumps.App):
         self.stop = False
         self.lock = threading.Lock()
         self.state = {
-            "connected": False, "via": "", "name": "", "status": "Idle — click Check Phone Now",
+            "connected": False, "via": "", "name": "", "status": "Click the phone icon to check",
             "battery": None, "charging": False, "media": None, "recent": [], "phone_clip": "",
             "busy": False, "last_check": None,
         }
@@ -98,14 +117,13 @@ class BridgeApp(rumps.App):
         self._seen: set[str] | None = None  # notification keys from the last check
 
         # --- menu ---
-        self.status_item = rumps.MenuItem("Idle — click Check Phone Now")
+        self.status_item = rumps.MenuItem("Click the phone icon to check")
         self.notif_toggle = rumps.MenuItem("Alert on New Notifications", callback=self.toggle_notify)
         self.notif_toggle.state = 1 if self.notify_on else 0
         self.media_item = rumps.MenuItem("Media: —")
         self.notif_menu = rumps.MenuItem("Recent Notifications")
         self.menu = [
             self.status_item,
-            rumps.MenuItem("Check Phone Now", callback=self.act_check),
             self.notif_toggle,
             self.notif_menu,
             rumps.separator,
@@ -136,6 +154,8 @@ class BridgeApp(rumps.App):
             rumps.MenuItem("Quit Droid Bridge", callback=self.quit_app),
         ]
 
+        self._menu_delegate = _MenuOpenDelegate.alloc().initWithCallback_(self._on_menu_open)
+        self.menu._menu.setDelegate_(self._menu_delegate)
         self.ui_timer = rumps.Timer(self._render, 0.5)
         self.ui_timer.start()
 
@@ -187,7 +207,17 @@ class BridgeApp(rumps.App):
                     self.state["busy"] = False
         threading.Thread(target=run, daemon=True, name="phone-action").start()
 
+    def _on_menu_open(self):
+        """The menu bar icon was clicked: refresh battery, media and notifications in the background."""
+        with self.lock:
+            if self.state["busy"]:
+                return
+        self._check(quiet=True)
+
     def act_check(self, _):
+        self._check(quiet=False)
+
+    def _check(self, quiet: bool = False):
         """Fetch battery, media and notifications in one adb call, then disconnect."""
         def go(adb):
             meta = adb.shell(phonemod.META_COMMAND, timeout=12)
@@ -236,7 +266,7 @@ class BridgeApp(rumps.App):
             with self.lock:
                 self.state.update(name=name or self.state["name"], last_check=time.time())
             _log(f"checked: battery={self.state['battery']} notifications={len(self.state['recent'])}")
-        self._on_phone(go)
+        self._on_phone(go, quiet=quiet)
 
     # ---------------- UI ----------------
     def _render(self, _timer=None):
@@ -261,7 +291,11 @@ class BridgeApp(rumps.App):
         bat = st["battery"]
         bolt = " ⚡" if st["charging"] else ""
         if not self._icon_ok:
-            self.title = "📱"
+            self.title = f"📱 {bat}%{bolt}" if bat is not None else "📱"
+        elif bat is not None:
+            self.title = f" {bat}%{bolt}"
+        else:
+            self.title = ""
         if st["connected"]:
             line = f"Connected over {st['via']}"
             if st["name"]:
