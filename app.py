@@ -9,6 +9,7 @@ On-click only: nothing talks to the phone in the background. Each menu action co
 demand and disconnects when done, because an idle wireless adb link keeps the phone awake.
 """
 
+import queue
 import re
 import subprocess
 import threading
@@ -47,6 +48,15 @@ def _log(msg: str) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except Exception:
+        pass
+
+
+def _alert(title: str, msg: str) -> None:
+    """Show an alert from any thread (rumps.alert must run on the main thread)."""
+    try:
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(rumps.alert, title, msg)
     except Exception:
         pass
 
@@ -115,6 +125,11 @@ class BridgeApp(rumps.App):
         self.pending_alerts: list[dict] = []
         self.pending_toasts: list[tuple[str, str]] = []
         self._seen: set[str] | None = None  # notification keys from the last check
+        self._jobs: queue.Queue = queue.Queue()
+        self._pending_actions = 0
+        self._check_queued = False
+        self._cancel_check = threading.Event()
+        self._mirror_proc = None
 
         # --- menu ---
         self.status_item = rumps.MenuItem("Click the phone icon to check")
@@ -154,6 +169,7 @@ class BridgeApp(rumps.App):
             rumps.MenuItem("Quit Droid Bridge", callback=self.quit_app),
         ]
 
+        threading.Thread(target=self._job_worker, daemon=True, name="phone-worker").start()
         self._menu_delegate = _MenuOpenDelegate.alloc().initWithCallback_(self._on_menu_open)
         self.menu._menu.setDelegate_(self._menu_delegate)
         self.ui_timer = rumps.Timer(self._render, 0.5)
@@ -169,104 +185,139 @@ class BridgeApp(rumps.App):
             try:
                 fn()
             except Exception as e:
-                rumps.alert("Droid Bridge", str(e))
+                _alert("Droid Bridge", str(e))
         threading.Thread(target=run, daemon=True).start()
 
     # ---------------- on-demand connection ----------------
-    def _on_phone(self, fn, *, quiet: bool = False):
-        """Connect when the user clicks a menu item, run fn(adb) on a background thread, then
-        drop the adb link so the phone can sleep again. Nothing runs in the background."""
-        def run():
-            with self.lock:
-                if self.state["busy"]:
-                    return
+    def _job_worker(self):
+        """Run phone jobs one at a time so clicks are never dropped while another job runs."""
+        while not self.stop:
+            kind, fn, quiet, hold = self._jobs.get()
+            if kind == "check":
+                with self.lock:
+                    self._check_queued = False
+                    skip = self._pending_actions > 0
+                if skip:
+                    continue
+                self._cancel_check.clear()
+                self._run_action(self._check_go, quiet=True, hold=False, is_check=True)
+            else:
+                try:
+                    self._run_action(fn, quiet=quiet, hold=hold)
+                finally:
+                    with self.lock:
+                        self._pending_actions -= 1
+                        if self._pending_actions == 0:
+                            self.state["busy"] = False
+
+    def _on_phone(self, fn, *, quiet: bool = False, hold: bool = False):
+        """Queue an action: connect when it runs, run fn(adb), then drop the adb link so the
+        phone can sleep again (unless hold=True: fn keeps the link and releases it itself)."""
+        with self.lock:
+            self._pending_actions += 1
+            self.state["busy"] = True
+            self.state["status"] = "Connecting…"
+        self._cancel_check.set()  # an action is waiting: stop a running menu-open check early
+        self._jobs.put(("action", fn, quiet, hold))
+
+    def _run_action(self, fn, *, quiet: bool = False, hold: bool = False, is_check: bool = False):
+        with self.lock:
+            if not is_check:
                 self.state["busy"] = True
                 self.state["status"] = "Connecting…"
-            try:
-                adb = self.adb
-                addr = adb.ensure(wait=4)
-                if not addr:
-                    self._set(connected=False, status="Phone not reachable")
-                    if not quiet:
-                        rumps.alert("Droid Bridge", "The phone isn't reachable. Make sure Wireless debugging "
-                                    "is on and the phone is on the same Wi-Fi, or set the device address "
-                                    "from the menu.")
-                    return
-                self._set(connected=True, via=adb.via, status=f"Connected over {adb.via}")
-                try:
-                    fn(adb)
-                finally:
-                    adbmod.release(adb)
-                    self._set(connected=False)
-            except Exception as e:
-                _log(f"action failed: {e}")
+        try:
+            adb = self.adb
+            addr = adb.ensure(wait=4)
+            if not addr:
+                # stale offline entries can make the first attempt fail: drop them and retry once
+                adb.drop_offline()
+                addr = adb.ensure(wait=3)
+            if not addr:
+                self._set(connected=False, status="Phone not reachable")
                 if not quiet:
-                    rumps.alert("Droid Bridge", str(e))
+                    _alert("Droid Bridge", "The phone isn't reachable. Make sure Wireless debugging "
+                                          "is on and the phone is on the same Wi-Fi, or set the device address "
+                                          "from the menu.")
+                return
+            self._set(connected=True, via=adb.via, status=f"Connected over {adb.via}")
+            try:
+                fn(adb)
             finally:
                 with self.lock:
+                    mirroring = self._mirror_proc is not None and self._mirror_proc.poll() is None
+                if not hold and not mirroring:
+                    adbmod.release(adb)
+                self._set(connected=False)
+        except Exception as e:
+            _log(f"action failed: {e}")
+            if not quiet:
+                _alert("Droid Bridge", str(e))
+        finally:
+            if is_check:
+                with self.lock:
                     self.state["busy"] = False
-        threading.Thread(target=run, daemon=True, name="phone-action").start()
 
     def _on_menu_open(self):
-        """The menu bar icon was clicked: refresh battery, media and notifications in the background."""
+        """The menu bar icon was clicked: queue a background refresh of battery/media/notifications."""
         with self.lock:
-            if self.state["busy"]:
+            if self._check_queued or self._pending_actions > 0:
                 return
-        self._check(quiet=True)
+            self._check_queued = True
+        self._jobs.put(("check", None, True, False))
 
     def act_check(self, _):
-        self._check(quiet=False)
+        self._on_phone(self._check_go, quiet=False)
 
-    def _check(self, quiet: bool = False):
-        """Fetch battery, media and notifications in one adb call, then disconnect."""
-        def go(adb):
-            meta = adb.shell(phonemod.META_COMMAND, timeout=12)
-            bat_s, _, rest = meta.partition(phonemod.META_MEDIA)
-            media_s, _, rest = rest.partition(phonemod.META_POWER)
-            _power_s, _, notif_s = rest.partition(phonemod.META_NOTIF)
+    def _check_go(self, adb):
+        """Fetch battery, media and notifications in one adb call."""
+        meta = adb.shell(phonemod.META_COMMAND, timeout=12)
+        bat_s, _, rest = meta.partition(phonemod.META_MEDIA)
+        media_s, _, rest = rest.partition(phonemod.META_POWER)
+        _power_s, _, notif_s = rest.partition(phonemod.META_NOTIF)
+        try:
+            bat = phonemod.parse_battery(bat_s)
+            self._set(battery=bat["level"], charging=bat["charging"])
+        except Exception:
+            pass
+        try:
+            self._set(media=phonemod.parse_media(media_s))
+        except Exception:
+            pass
+        if self._cancel_check.is_set():
+            return
+        name = ""
+        for args in (("settings", "get", "global", "device_name"), ("getprop", "ro.product.model")):
             try:
-                bat = phonemod.parse_battery(bat_s)
-                self._set(battery=bat["level"], charging=bat["charging"])
-            except Exception:
+                v = adb.shell(*args, timeout=5).strip()
+                if v and v != "null":
+                    name = v
+                    break
+            except adbmod.AdbError:
                 pass
-            try:
-                self._set(media=phonemod.parse_media(media_s))
-            except Exception:
-                pass
-            name = ""
-            for args in (("settings", "get", "global", "device_name"), ("getprop", "ro.product.model")):
-                try:
-                    v = adb.shell(*args, timeout=5).strip()
-                    if v and v != "null":
-                        name = v
-                        break
-                except adbmod.AdbError:
-                    pass
-            try:
-                notes = phonemod.parse_notifications(notif_s)
-                keys = {n["key"] for n in notes}
-                if self._seen is None:
-                    # first check: fill the list, don't alert on everything already on the phone
-                    self._seen = keys
-                    recent = notes[:10]
+        try:
+            notes = phonemod.parse_notifications(notif_s)
+            keys = {n["key"] for n in notes}
+            if self._seen is None:
+                # first check: fill the list, don't alert on everything already on the phone
+                self._seen = keys
+                recent = notes[:10]
+            else:
+                fresh = [n for n in notes if n["key"] not in self._seen]
+                self._seen = keys
+                if fresh:
+                    recent = (fresh + self.state["recent"])[:10]
+                    if self.notify_on:
+                        with self.lock:
+                            self.pending_alerts.extend(fresh)
                 else:
-                    fresh = [n for n in notes if n["key"] not in self._seen]
-                    self._seen = keys
-                    if fresh:
-                        recent = (fresh + self.state["recent"])[:10]
-                        if self.notify_on:
-                            with self.lock:
-                                self.pending_alerts.extend(fresh)
-                    else:
-                        recent = self.state["recent"]
-                with self.lock:
-                    self.state["recent"] = recent
-            except Exception:
-                pass
+                    recent = self.state["recent"]
             with self.lock:
-                self.state.update(name=name or self.state["name"], last_check=time.time())
-            _log(f"checked: battery={self.state['battery']} notifications={len(self.state['recent'])}")
-        self._on_phone(go, quiet=quiet)
+                self.state["recent"] = recent
+        except Exception:
+            pass
+        with self.lock:
+            self.state.update(name=name or self.state["name"], last_check=time.time())
+        _log(f"checked: battery={self.state['battery']} notifications={len(self.state['recent'])}")
 
     # ---------------- UI ----------------
     def _render(self, _timer=None):
@@ -293,7 +344,9 @@ class BridgeApp(rumps.App):
         # the menu bar shows only the phone icon; battery is in the status line inside the menu
         if not self._icon_ok:
             self.title = "📱"
-        if st["connected"]:
+        if st.get("busy") and not st["connected"]:
+            line = "Connecting…"
+        elif st["connected"]:
             line = f"Connected over {st['via']}"
             if st["name"]:
                 line += f" · {st['name']}"
@@ -347,7 +400,7 @@ class BridgeApp(rumps.App):
     def act_copy_to_phone(self, _):
         text = pbpaste()
         if not text.strip():
-            rumps.alert("Droid Bridge", "The Mac clipboard is empty.")
+            _alert("Droid Bridge", "The Mac clipboard is empty.")
             return
 
         def go(adb):
@@ -369,7 +422,7 @@ class BridgeApp(rumps.App):
                 self._set(phone_clip=text)
                 rumps.notification("Droid Bridge", "Pasted from phone", trunc(text, 120))
             else:
-                rumps.alert("Droid Bridge", "The phone clipboard has no text.")
+                _alert("Droid Bridge", "The phone clipboard has no text.")
 
         self._on_phone(go)
 
@@ -394,7 +447,7 @@ class BridgeApp(rumps.App):
         def go(adb):
             photos = phonemod.list_photos(adb, limit=1)
             if not photos:
-                rumps.alert("Droid Bridge", "No photos found in DCIM/Camera.")
+                _alert("Droid Bridge", "No photos found in DCIM/Camera.")
                 return
             local = phonemod.pull_file(adb, photos[0], DOWNLOADS)
             subprocess.run(["open", "-R", str(local)])
@@ -431,7 +484,7 @@ class BridgeApp(rumps.App):
             if kind == "clip" and text and URL_RE.match(text.strip()):
                 subprocess.run(["open", text.strip()])
             else:
-                rumps.alert("Droid Bridge", "The phone clipboard doesn't hold a link.")
+                _alert("Droid Bridge", "The phone clipboard doesn't hold a link.")
 
         self._on_phone(go)
 
@@ -458,7 +511,7 @@ class BridgeApp(rumps.App):
         def go(adb):
             pin = adbmod.load_config().get("phone_pin", "")
             if not phonemod.unlock(adb, pin):
-                rumps.alert("Droid Bridge", "The phone is still locked. If it has a screen-lock PIN, "
+                _alert("Droid Bridge", "The phone is still locked. If it has a screen-lock PIN, "
                                             "set it from the menu (Set Phone PIN…) and try again.")
 
         self._on_phone(go)
@@ -480,21 +533,49 @@ class BridgeApp(rumps.App):
         adbmod.save_config(cfg)
 
     def act_mirror(self, _):
-        def go(adb):
-            try:
-                if phonemod.is_locked(adb):
-                    phonemod.unlock(adb, adbmod.load_config().get("phone_pin", ""))
-                p = phonemod.mirror(adb)
-                p.wait()  # keep the adb link until scrcpy closes
-            except Exception as e:
-                rumps.alert("Droid Bridge", f"Couldn't start scrcpy: {e}")
+        log_path = adbmod.CONFIG_DIR / "scrcpy.log"
 
-        self._on_phone(go)
+        def go(adb):
+            locked = phonemod.is_locked(adb)
+            if locked:
+                pin = adbmod.load_config().get("phone_pin", "")
+                if not phonemod.unlock(adb, pin):
+                    _alert("Droid Bridge", "The phone is still locked. Set the screen-lock PIN from the "
+                                           "menu (Set Phone PIN…) if it has one.")
+            try:
+                p = phonemod.mirror(adb, log_path=log_path)
+            except Exception as e:
+                adbmod.release(adb)
+                _alert("Droid Bridge", f"Couldn't start scrcpy: {e}")
+                return
+            serial = adb.selected
+            with self.lock:
+                self._mirror_proc = p
+            started = time.time()
+
+            def watch():
+                rc = p.wait()
+                with self.lock:
+                    self._mirror_proc = None
+                    busy = self._pending_actions > 0 or self.state["busy"]
+                if not busy and adb.selected == serial:
+                    adbmod.release(adb)
+                if rc != 0 and time.time() - started < 5:
+                    try:
+                        tail = log_path.read_text(errors="replace")[-400:].strip()
+                    except Exception:
+                        tail = ""
+                    _log(f"scrcpy exited rc={rc}: {tail}")
+                    _alert("Droid Bridge", f"scrcpy exited ({rc}).\n{tail}")
+
+            threading.Thread(target=watch, daemon=True, name="scrcpy-watch").start()
+
+        self._on_phone(go, hold=True)
 
     def act_install_helper(self, _):
         def go(adb):
             phonemod.install_helper(adb)
-            rumps.alert("Droid Bridge", "Helper installed and running on the phone. It will keep "
+            _alert("Droid Bridge", "Helper installed and running on the phone. It will keep "
                                         "wireless debugging on automatically from now on.")
 
         self._on_phone(go)

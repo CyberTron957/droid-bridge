@@ -258,8 +258,11 @@ def pull_file(adb, remote: str, local_dir: Path) -> Path:
     return local_dir / name
 
 
-def mirror(adb, scrcpy: str = "scrcpy"):
+def mirror(adb, scrcpy: str = "scrcpy", log_path=None):
     cmd = [scrcpy, "-s", adb.selected, "--window-title", "Phone"] if adb.selected else [scrcpy]
+    if log_path:
+        with open(log_path, "wb") as logf:
+            return subprocess.Popen(cmd, stdout=logf, stderr=logf)
     return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

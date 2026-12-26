@@ -288,6 +288,13 @@ class Adb:
     def online(self) -> list[str]:
         return parse_devices(self._host("devices", timeout=5))
 
+    def drop_offline(self) -> None:
+        """Disconnect every adb entry that is listed as offline (stale wireless connections)."""
+        for line in self._host("devices", timeout=5).splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] == "offline":
+                self._host("disconnect", parts[0], timeout=3)
+
     def _alive(self, serial: str, timeout: float = 4.0) -> bool:
         try:
             r = subprocess.run(["adb", "-s", serial, "shell", "echo", "ok"], capture_output=True,
